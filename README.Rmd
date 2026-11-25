@@ -9,46 +9,223 @@ knitr::opts_chunk$set(
   collapse = TRUE,
   comment = "#>",
   fig.path = "man/figures/README-",
-  out.width = "100%"
+  dev = "png",
+  dpi = 200,
+  fig.width = 4,
+  fig.height = 2.6
 )
+options(width = 100, pillar.width = 100)
 ```
 
 # tidycyto
 
 <!-- badges: start -->
+[![Lifecycle: experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
 <!-- badges: end -->
 
-The goal of tidycyto is to ...
+The goal of tidycyto is to make flow cytometry analysis tidy. It is a sibling
+of [tidyplots](https://github.com/jbengler/tidyplots) and
+[tidymontage](https://github.com/jbengler/tidymontage): FCS files are read into
+a tibble with one row per sample, experimental metadata are added with dplyr,
+and FACS plots are plain ggplot objects on biexponential scales, ready to be
+placed next to tidyplots with
+[tidylayouts](https://github.com/jbengler/tidylayouts).
 
 ## Installation
 
-You can install the development version of tidycyto like so:
+You can install the development version of tidycyto from
+[GitHub](https://github.com/jbengler/tidycyto) with:
 
 ``` r
-# FILL THIS IN! HOW CAN PEOPLE INSTALL YOUR DEV PACKAGE?
+# install.packages("pak")
+pak::pak("jbengler/tidycyto")
 ```
 
-## Example
+tidycyto is experimental: functions and arguments may still change.
 
-This is a basic example which shows you how to solve a common problem:
+### What works today, and what is next
 
-```{r example}
+tidycyto currently reads FCS files, compensates them and draws FACS plots.
+Next up is **gating**: polygon, rectangle, interval and quadrant gates drawn
+interactively in a Shiny gadget, combined into gating schemes that define cell
+types, with frequencies and MFIs returned as long tibbles ready for tidyplots.
+
+## Getting started
+
+The examples below use 12 FCS files from a Foxp3 regulatory T cell panel
+(lymph node cells, BD LSRII) in `demo_files/`. They are not part of the package,
+so run the examples from a local checkout that has the folder.
+
+```{r read, message = FALSE}
 library(tidycyto)
-## basic example code
+library(dplyr)
+
+samples <- read_fcs("demo_files", keywords = "TUBE NAME")
+samples
 ```
 
-What is special about using `README.Rmd` instead of just `README.md`? You can include R chunks like so:
+## The data model
 
-```{r cars}
-summary(cars)
+### One row per sample
+
+`read_fcs()` takes files or directories and returns one row per FCS file. The
+`events` column holds lazy references to the single-cell data: here
+`141,722 × 14` means 141,722 events in 14 channels. No events are read at this
+point. They are read when a plot or analysis needs them, and then cached for
+the session.
+
+### Channels and markers
+
+Every channel has a detector name (`$PnN`, such as `PE-Cy7-A`) and usually a
+marker (`$PnS`, such as `CD4`). tidycyto addresses channels by `name`: the
+marker if there is one, otherwise the detector, made syntactic (`FSC-A` becomes
+`FSC_A`). Markers and detector names work too.
+
+```{r channels}
+samples |>
+  filter(row_number() == 1) |>
+  channels()
 ```
 
-You'll still need to render `README.Rmd` regularly, to keep `README.md` up-to-date. `devtools::build_readme()` is handy for this.
+### Describe the experiment with `mutate()` and joins
 
-You can also embed plots, for example:
+Groups, donors or time points are ordinary columns. Here the group (`C` or `M`)
+and the replicate are taken from the tube name; for real experiments, joining a
+sample sheet with `left_join()` works just as well.
 
-```{r pressure, echo = FALSE}
-plot(pressure)
+```{r metadata}
+samples <- samples |>
+  mutate(
+    group = substr(tube_name, 5, 5),
+    replicate = as.integer(substr(tube_name, 6, 7))
+  )
+
+samples |>
+  select(sample, tube_name, group, replicate, n_events)
 ```
 
-In that case, don't forget to commit and push the resulting figure files, so they display on GitHub and CRAN.
+## FACS plots
+
+### Pseudocolor plots
+
+`facs_plot()` draws one panel per sample. Events are binned on the display
+scale and coloured by local density, as in FlowJo. Each panel is a single
+raster image, so plots of millions of events stay small and fast, also as PDF.
+
+Fluorescence channels are shown on a logicle (biexponential) scale. Its linear
+region around zero is estimated from the data, so compensated events below
+zero are displayed instead of piling up on the axis.
+
+```{r pseudocolor, fig.width = 4, fig.height = 2.2}
+samples |>
+  filter(replicate == 1) |>
+  facs_plot(CD4, Foxp3)
+```
+
+Scatter and time channels are linear:
+
+```{r scatter, fig.width = 2.2, fig.height = 2.2}
+samples |>
+  filter(tube_name == "iLN-C01") |>
+  facs_plot(FSC_A, SSC_A)
+```
+
+### Histograms
+
+With only `x`, `facs_plot()` draws a histogram scaled to the mode:
+
+```{r histogram, fig.width = 4, fig.height = 2.2}
+samples |>
+  filter(replicate == 1) |>
+  facs_plot(CD25)
+```
+
+### Filter, group and adjust like any ggplot
+
+Every metadata column is available in the plot data, so `filter()` chooses the
+samples to show and ggplot2 does the rest. Here all samples of each group are
+pooled into one panel:
+
+```{r pooled, fig.width = 4, fig.height = 2.2}
+samples |>
+  facs_plot(CD4, Foxp3) +
+  ggplot2::facet_wrap(ggplot2::vars(group))
+```
+
+Transforms can be chosen per axis, as `"logicle"`, `"arcsinh"`, `"linear"` or a
+transform object with fixed parameters. Adding a scale replaces the default
+one:
+
+```{r transforms, fig.width = 4, fig.height = 2.2, message = FALSE}
+samples |>
+  filter(replicate == 1) |>
+  facs_plot(CD4, Foxp3, x_transform = "arcsinh") +
+  scale_y_logicle(w = 1, name = "Foxp3 (w = 1)")
+```
+
+### Panel size
+
+Panels have a fixed size in mm (40 × 40 by default), set with `width` and
+`height`, so FACS plots line up with tidyplots in a
+[tidylayouts](https://github.com/jbengler/tidylayouts) figure:
+
+``` r
+library(tidylayouts)
+
+p1 <- samples |> filter(tube_name == "iLN-C01") |> facs_plot(FSC_A, SSC_A, width = 30, height = 30)
+p2 <- samples |> filter(tube_name == "iLN-C01") |> facs_plot(CD4, Foxp3, width = 30, height = 30)
+
+new_row(p1, p2)
+```
+
+## Single-cell data
+
+`cell_events()` reads events into one wide tibble with the sample metadata and
+one column per requested channel, compensated and on the linear scale. Use
+`max_events` to keep it small: events are thinned evenly over the acquisition,
+which is reproducible without a random seed.
+
+```{r cell-events}
+events <- samples |>
+  cell_events(CD4, Foxp3, CD25, max_events = 5000)
+events
+```
+
+From here, dplyr summarises and tidyplots plots. Until gating arrives, a
+simple threshold stands in for a gate:
+
+```{r summary, fig.width = 3, fig.height = 2.6, message = FALSE}
+library(tidyplots)
+
+events |>
+  filter(CD4 > 5000) |>
+  summarise(foxp3_pos = 100 * mean(Foxp3 > 700), .by = c(sample, group)) |>
+  tidyplot(x = group, y = foxp3_pos, color = group) |>
+  add_mean_bar(alpha = 0.4) |>
+  add_data_points_beeswarm() |>
+  adjust_y_axis_title("Foxp3+ of CD4+ (%)") |>
+  remove_legend()
+```
+
+## Compensation
+
+If an FCS file contains a spillover matrix, events are compensated with it.
+`get_spillover()` shows the matrix in use, and `adjust_compensation()`
+replaces it with your own matrix, restores the one from the file (`"file"`),
+or turns compensation off (`FALSE`).
+
+``` r
+get_spillover(samples, sample = 1)
+samples |> adjust_compensation(my_spillover_matrix)
+samples |> adjust_compensation(FALSE)
+```
+
+Spectral data must be unmixed before export; tidycyto reads unmixed FCS files
+like any other.
+
+## Supported files
+
+tidycyto has its own FCS reader, without Bioconductor dependencies. It reads FCS
+3.0, 3.1 and 3.2 files in list mode with float, double or integer data in
+either byte order, which covers the files written by current acquisition
+software. FCS 2.0 files are not supported; re-export them as FCS 3.x.

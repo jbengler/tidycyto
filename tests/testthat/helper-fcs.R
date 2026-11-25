@@ -1,0 +1,102 @@
+# Write a minimal FCS 3.1 file for tests. `data` is an events x channels
+# matrix with detector names as column names.
+write_test_fcs <- function(path, data, markers = NULL, datatype = "F", endian = "little",
+                           bits = 16L, spill = NULL, extra = list(), version = "FCS3.1") {
+  n_par <- ncol(data)
+  kw <- list(
+    "$BYTEORD" = if (endian == "little") "1,2,3,4" else "4,3,2,1",
+    "$DATATYPE" = datatype,
+    "$MODE" = "L",
+    "$NEXTDATA" = "0",
+    "$PAR" = as.character(n_par),
+    "$TOT" = as.character(nrow(data)),
+    "$CYT" = "TestCytometer",
+    "$DATE" = "10-NOV-2017"
+  )
+  size <- switch(datatype, F = 4L, D = 8L, I = bits %/% 8L)
+  for (j in seq_len(n_par)) {
+    kw[[paste0("$P", j, "N")]] <- colnames(data)[j]
+    kw[[paste0("$P", j, "B")]] <- as.character(size * 8L)
+    kw[[paste0("$P", j, "R")]] <- if (datatype == "I") as.character(2^bits) else "262144"
+    kw[[paste0("$P", j, "E")]] <- "0,0"
+    if (!is.null(markers) && !is.na(markers[j])) {
+      kw[[paste0("$P", j, "S")]] <- markers[j]
+    }
+  }
+  if (!is.null(spill)) {
+    kw[["$SPILLOVER"]] <- paste(c(ncol(spill), colnames(spill), format(t(spill), scientific = FALSE, trim = TRUE)), collapse = ",")
+  }
+  kw <- c(kw, extra)
+
+  con <- rawConnection(raw(0), "wb")
+  values <- as.vector(t(data))
+  if (datatype == "I") {
+    writeBin(as.integer(values), con, size = size, endian = endian)
+  } else {
+    writeBin(as.double(values), con, size = size, endian = endian)
+  }
+  data_raw <- rawConnectionValue(con)
+  close(con)
+
+  # TEXT size depends on the data offsets written into it; iterate to a fixed point.
+  build_text <- function(begin, end) {
+    k <- c(kw, list("$BEGINDATA" = sprintf("%-12d", begin), "$ENDDATA" = sprintf("%-12d", end),
+                    "$BEGINANALYSIS" = "0", "$ENDANALYSIS" = "0", "$BEGINSTEXT" = "0", "$ENDSTEXT" = "0"))
+    esc <- function(x) gsub("/", "//", x, fixed = TRUE)
+    paste0("/", paste0(esc(names(k)), "/", esc(unlist(k)), "/", collapse = ""))
+  }
+  text_begin <- 58
+  text <- build_text(0, 0)
+  data_begin <- text_begin + nchar(text, "bytes")
+  text <- build_text(data_begin, data_begin + length(data_raw) - 1)
+  data_begin <- text_begin + nchar(text, "bytes")
+  data_end <- data_begin + length(data_raw) - 1
+  text <- build_text(data_begin, data_end)
+  stopifnot(text_begin + nchar(text, "bytes") == data_begin)
+
+  header <- sprintf(
+    "%-6s    %8d%8d%8d%8d%8d%8d", version,
+    text_begin, data_begin - 1, data_begin, data_end, 0, 0
+  )
+  con <- file(path, "wb")
+  writeBin(charToRaw(header), con)
+  writeBin(charToRaw(text), con)
+  writeBin(data_raw, con)
+  close(con)
+  invisible(path)
+}
+
+test_matrix <- function(n = 1000) {
+  set.seed(1)
+  m <- cbind(
+    "FSC-A" = runif(n, 0, 2e5),
+    "SSC-A" = runif(n, 0, 1e5),
+    "FL1-A" = c(rnorm(n / 2, 0, 80), rlnorm(n / 2, 8, 0.5)),
+    "FL2-A" = rlnorm(n, 7, 1),
+    "Time" = seq_len(n)
+  )
+  m
+}
+
+demo_dir <- function() {
+  testthat::test_path("..", "..", "demo_files")
+}
+
+skip_if_no_demo <- function() {
+  if (!dir.exists(demo_dir()) || length(list.files(demo_dir(), "\\.fcs$")) == 0) {
+    testthat::skip("demo_files not available")
+  }
+}
+
+withr_local_file <- function(env = parent.frame()) {
+  path <- tempfile(fileext = ".fcs")
+  do.call(on.exit, list(substitute(unlink(path), list(path = path)), add = TRUE), envir = env)
+  path
+}
+
+withr_local_dir <- function(env = parent.frame()) {
+  path <- tempfile()
+  dir.create(path)
+  do.call(on.exit, list(substitute(unlink(path, recursive = TRUE), list(path = path)), add = TRUE), envir = env)
+  path
+}

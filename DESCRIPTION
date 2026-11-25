@@ -1,11 +1,30 @@
 Package: tidycyto
-Title: What the Package Does (One Line, Title Case)
+Title: Tidy Flow Cytometry Analysis
 Version: 0.0.0.9000
 Authors@R: 
     person("Jan Broder", "Engler", , "broder.engler@gmail.com", role = c("aut", "cre", "cph"),
            comment = c(ORCID = "0000-0002-3169-2076"))
-Description: What the package does (one paragraph).
+Description: The goal of 'tidycyto' is to make flow cytometry analysis tidy.
+    FCS files are read into a tibble with one row per sample, while the
+    single-cell data stay on disk and are read lazily. Compensated events are
+    displayed in publication-ready FACS plots on biexponential (logicle)
+    scales, built with 'ggplot2'.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.3
+Depends:
+    R (>= 4.1.0)
+Imports:
+    cli,
+    ggplot2 (>= 4.0.0),
+    grid,
+    rlang,
+    scales,
+    stats,
+    tibble,
+    utils,
+    vctrs
+Suggests:
+    testthat (>= 3.0.0)
+Config/testthat/edition: 3
