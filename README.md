@@ -31,11 +31,10 @@ tidycyto is experimental: functions and arguments may still change.
 
 ### What works today, and what is next
 
-tidycyto currently reads FCS files, compensates them and draws FACS
-plots. Next up is **gating**: polygon, rectangle, interval and quadrant
-gates drawn interactively in a Shiny gadget, combined into gating
-schemes that define cell types, with frequencies and MFIs returned as
-long tibbles ready for tidyplots.
+tidycyto reads FCS files, compensates them, draws FACS plots, and gates
+cell types with gates written in code, returning frequencies and MFIs as
+long tibbles ready for tidyplots. Next up is a Shiny gadget to draw
+gates interactively.
 
 ## Getting started
 
@@ -253,6 +252,140 @@ new_row(p1, p2)
 save_plot(p2, "cd4_foxp3.pdf")
 ```
 
+## Gating
+
+### A gating is separate from the data
+
+A gating holds all gates and all cell types of an analysis. It contains
+no event data, so the same gating is applied to any set of samples, and
+alternative gatings can be kept side by side and swapped.
+
+Gates are geometry: a polygon, rectangle, interval or quadrant on one or
+two channels, in linear data units. Cell types are paths through gates,
+read from left to right; `!` negates a gate.
+
+``` r
+gating <- new_gating(samples) |>
+  add_gate("Cells", gate_polygon(FSC_A, SSC_A, data.frame(
+    x = c(6e4, 2.5e5, 2.5e5, 9e4, 6e4),
+    y = c(1e4, 1e4, 9e4, 9e4, 5e4)
+  ))) |>
+  add_gate("Live", gate_interval(dead, max = 3000)) |>
+  add_gate(gate = gate_quadrant(CD4, Foxp3, center = c(6000, 700))) |>
+  add_population("Tregs", "Cells > Live > CD4+Foxp3+") |>
+  add_population("Tconv", "Cells > Live > CD4+Foxp3-")
+
+gating
+#> <gating> 6 gates, 2 cell types, 14 channels
+#> 
+#> All events
+#> \-Cells
+#>   \-Live
+#>     +-CD4+Foxp3+  [Tregs]
+#>     \-CD4+Foxp3-  [Tconv]
+#> 
+#> Gates:
+#>   Cells       polygon   FSC_A x SSC_A
+#>   Live        interval  dead
+#>   CD4+Foxp3+  quadrant  CD4 x Foxp3
+#>   CD4-Foxp3+  quadrant  CD4 x Foxp3
+#>   CD4-Foxp3-  quadrant  CD4 x Foxp3
+#>   CD4+Foxp3-  quadrant  CD4 x Foxp3
+```
+
+`new_gating(samples)` fixes one transform per channel for the whole
+experiment, estimated from all samples, so every plot of a channel has
+the same axis. A gating is a list of four plain tibbles (`gates`,
+`vertices`, `populations`, `channels`), saved as CSV files with
+`write_gating()` and read back with `read_gating()`.
+`adjust_gate(sample = )` nudges a gate for single samples.
+
+### Frequencies and MFIs
+
+``` r
+freq <- get_frequencies(samples, gating, of = "Cells > Live")
+freq |>
+  select(sample, group, population, count, percent_of_parent, percent_of_reference)
+#> # A tibble: 24 x 6
+#>    sample                       group population count percent_of_parent percent_of_reference
+#>    <chr>                        <chr> <chr>      <int>             <dbl>                <dbl>
+#>  1 Exp002-iLN-Foxp3_iLN-C01_004 C     Tregs       4532              3.72                 3.72
+#>  2 Exp002-iLN-Foxp3_iLN-C01_004 C     Tconv      40775             33.5                 33.5 
+#>  3 Exp002-iLN-Foxp3_iLN-C02_003 C     Tregs       3164              4.13                 4.13
+#>  4 Exp002-iLN-Foxp3_iLN-C02_003 C     Tconv      24914             32.5                 32.5 
+#>  5 Exp002-iLN-Foxp3_iLN-C03_005 C     Tregs       3168              6.32                 6.32
+#>  6 Exp002-iLN-Foxp3_iLN-C03_005 C     Tconv      18124             36.2                 36.2 
+#>  7 Exp002-iLN-Foxp3_iLN-C04_006 C     Tregs       3189              4.51                 4.51
+#>  8 Exp002-iLN-Foxp3_iLN-C04_006 C     Tconv      25068             35.5                 35.5 
+#>  9 Exp002-iLN-Foxp3_iLN-C05_007 C     Tregs       3148              4.59                 4.59
+#> 10 Exp002-iLN-Foxp3_iLN-C05_007 C     Tconv      19103             27.9                 27.9 
+#> # i 14 more rows
+```
+
+``` r
+freq |>
+  tidyplot(x = group, y = percent_of_reference, color = group) |>
+  add_mean_bar(alpha = 0.4) |>
+  add_data_points_beeswarm() |>
+  adjust_y_axis_title("% of live cells") |>
+  split_plot(by = population) |>
+  remove_legend()
+```
+
+![](man/figures/README-frequencies-plot-1.png)<!-- -->
+
+``` r
+get_mfi(samples, gating, CD25, Ctla4, populations = c("Tregs", "Tconv")) |>
+  select(sample, population, marker, value, count)
+#> # A tibble: 48 x 5
+#>    sample                       population marker value count
+#>    <chr>                        <chr>      <chr>  <dbl> <int>
+#>  1 Exp002-iLN-Foxp3_iLN-C01_004 Tregs      CD25   7826.  4532
+#>  2 Exp002-iLN-Foxp3_iLN-C01_004 Tregs      Ctla4  1015   4532
+#>  3 Exp002-iLN-Foxp3_iLN-C01_004 Tconv      CD25    744. 40775
+#>  4 Exp002-iLN-Foxp3_iLN-C01_004 Tconv      Ctla4   298  40775
+#>  5 Exp002-iLN-Foxp3_iLN-C02_003 Tregs      CD25   8080.  3164
+#>  6 Exp002-iLN-Foxp3_iLN-C02_003 Tregs      Ctla4   999   3164
+#>  7 Exp002-iLN-Foxp3_iLN-C02_003 Tconv      CD25    653. 24914
+#>  8 Exp002-iLN-Foxp3_iLN-C02_003 Tconv      Ctla4   284  24914
+#>  9 Exp002-iLN-Foxp3_iLN-C03_005 Tregs      CD25   8207.  3168
+#> 10 Exp002-iLN-Foxp3_iLN-C03_005 Tregs      Ctla4  1162.  3168
+#> # i 38 more rows
+```
+
+`get_cells(..., gating = gating, population = "Tregs")` returns the
+single events of a population.
+
+### Gates in plots
+
+With a gating, `plot_cells()` draws the gates that follow the plotted
+population and use the plotted channels, labelled with the percentage of
+the plotted events inside them. Labels follow the panels, so after
+`split_plot(by = group)` they show the pooled percentage of each group:
+
+``` r
+samples |>
+  plot_cells(CD4, Foxp3, gating = gating, population = "Cells > Live") |>
+  split_plot(by = group)
+```
+
+![](man/figures/README-gates-1.png)<!-- -->
+
+`gates = FALSE` hides the gates, `gates = "CD4+Foxp3+"` shows only some,
+and `labels = FALSE` hides the percentages.
+
+### Gating schemes
+
+`plot_gating_scheme()` draws the whole gating tree of one sample, or
+with `population` only the path to one cell type, as a
+[tidylayouts](https://github.com/jbengler/tidylayouts) figure:
+
+``` r
+plot_gating_scheme(samples, gating, population = "Tregs")
+```
+
+![](man/figures/README-scheme-1.png)<!-- -->
+
 ## Single-cell data
 
 `get_cells()` reads events into one wide tibble with the sample metadata
@@ -281,8 +414,8 @@ events
 #> # i 1 more variable: CD25 <dbl>
 ```
 
-From here, dplyr summarises and tidyplots plots. Until gating arrives, a
-simple threshold stands in for a gate:
+From here, dplyr summarises and tidyplots plots, for example with a
+simple threshold instead of a gate:
 
 ``` r
 events |>

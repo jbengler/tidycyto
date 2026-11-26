@@ -299,7 +299,10 @@ population_masks <- function(data, gating, population, call = rlang::caller_env(
 # Wide tibble of metadata + channel columns; channel columns are named by the
 # channel name in the first sample, so samples with different detectors for
 # the same marker line up.
-collect_events <- function(data, keys, max_events = Inf, masks = NULL, call = rlang::caller_env()) {
+# `extra`: optional function(i) returning a named list of full-length vectors
+# for sample i, added as columns (used for gate membership in plots).
+collect_events <- function(data, keys, max_events = Inf, masks = NULL, extra = NULL,
+                           call = rlang::caller_env()) {
   recs <- vctrs::vec_data(data$events)
   if (length(keys) == 0) {
     keys <- recs[[1]]$channels$name
@@ -314,7 +317,8 @@ collect_events <- function(data, keys, max_events = Inf, masks = NULL, call = rl
     values <- m[rows, idx[[i]], drop = FALSE]
     colnames(values) <- names_out
     out <- meta[rep(i, length(rows)), , drop = FALSE]
-    tibble::as_tibble(c(out, as.data.frame(values)))
+    more <- if (is.null(extra)) list() else lapply(extra(i), function(v) v[rows])
+    tibble::as_tibble(c(out, as.data.frame(values), more))
   })
   vctrs::vec_rbind(!!!parts)
 }

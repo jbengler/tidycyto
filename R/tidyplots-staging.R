@@ -10,6 +10,11 @@
 #   (the density raster); today it assumes the plot-level `.single_color` fill.
 # - adjust_x_axis()/adjust_y_axis() don't set `guide_axis(minor.ticks = TRUE)`;
 #   plot_cells() adds it with guides(), which survives axis rebuilds.
+# - adjust_y_axis() does nothing when y is computed by a stat (histograms), as
+#   is_continuous() only looks at mapped data; plot_cells() sets that scale
+#   with ggplot2 directly.
+# - A title given to adjust_x_axis(title = ) lives in the scale and overrides
+#   a later adjust_x_axis_title(); plot_cells() uses the title verbs only.
 
 # Biexponential transforms ------------------------------------------------------------
 

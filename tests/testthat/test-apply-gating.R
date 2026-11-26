@@ -1,37 +1,3 @@
-# 1000 events with known populations:
-#   100 debris (FSC 1e3), 900 cells (FSC 1e5), of which
-#   300 CD4+CD8- (1e4, 10), 200 CD4-CD8+ (10, 1e4), 400 CD4-CD8- (10, 10).
-cluster_matrix <- function(shift = 0) {
-  n <- c(debris = 100, cd4 = 300, cd8 = 200, dn = 400)
-  type <- rep(names(n), n)
-  jitter <- (seq_along(type) %% 7) - 3
-  cbind(
-    "FSC-A" = ifelse(type == "debris", 1e3, 1e5) + jitter,
-    "SSC-A" = 5e4 + jitter,
-    "FL1-A" = ifelse(type == "cd4", 1e4, 10) + jitter + shift,
-    "FL2-A" = ifelse(type == "cd8", 1e4, 10) + jitter,
-    "Time" = seq_along(type)
-  )
-}
-
-cluster_samples <- function(env = parent.frame()) {
-  dir <- withr_local_dir(env)
-  markers <- c(NA, NA, "CD4", "CD8", NA)
-  write_test_fcs(file.path(dir, "s1.fcs"), cluster_matrix(), markers = markers)
-  write_test_fcs(file.path(dir, "s2.fcs"), cluster_matrix(), markers = markers)
-  read_fcs(dir)
-}
-
-cluster_gating <- function() {
-  new_gating() |>
-    add_gate("Cells", gate_rectangle(FSC_A, SSC_A, xmin = 5e4)) |>
-    add_gate(gate = gate_quadrant(CD4, CD8, center = c(1000, 1000))) |>
-    add_gate("CD4+", gate_interval(CD4, min = 1000)) |>
-    add_population("CD4 T", "Cells > CD4+CD8-") |>
-    add_population("CD8 T", "Cells > CD4-CD8+") |>
-    add_population("Not CD4", "Cells > !CD4+")
-}
-
 test_that("point_in_polygon handles convex and concave polygons", {
   sq <- point_in_polygon(c(0.5, 1.5, -0.1, 0.5), c(0.5, 0.5, 0.5, 1.1), c(0, 1, 1, 0), c(0, 0, 1, 1))
   expect_equal(sq, c(TRUE, FALSE, FALSE, FALSE))

@@ -27,5 +27,8 @@ Imports:
     utils,
     vctrs
 Suggests:
-    testthat (>= 3.0.0)
+    testthat (>= 3.0.0),
+    tidylayouts
+Remotes:
+    jbengler/tidylayouts
 Config/testthat/edition: 3

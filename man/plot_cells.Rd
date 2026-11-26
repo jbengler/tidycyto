@@ -8,6 +8,10 @@ plot_cells(
   data,
   x,
   y = NULL,
+  gating = NULL,
+  population = NULL,
+  gates = TRUE,
+  labels = TRUE,
   x_transform = "auto",
   y_transform = "auto",
   x_decades = NULL,
@@ -25,8 +29,25 @@ samples you want to show.}
 \item{x, y}{Channels to plot, as names or strings (see \code{\link[=get_channels]{get_channels()}}). Omit
 \code{y} for a histogram.}
 
-\item{x_transform, y_transform}{Axis transform: \code{"auto"} (logicle with \code{w}
-estimated from the data for fluorescence, linear for scatter and time),
+\item{gating}{A gating from \code{\link[=new_gating]{new_gating()}}. Its gates are drawn, and its
+channel transforms are used for the axes.}
+
+\item{population}{The population to plot: a cell type or a path of gates
+such as \code{"Cells > Live"} (see \code{\link[=get_frequencies]{get_frequencies()}}). \code{NULL} plots all
+events.}
+
+\item{gates}{Which gates to draw: \code{TRUE} draws every gate that follows
+\code{population} in the gating tree and uses the plotted channels; \code{FALSE}
+draws none; gate names draw only these.}
+
+\item{labels}{Whether to label gates with the percentage of the plotted
+events inside them (percent of parent). Labels follow the panels: after
+\code{split_plot(by = group)} they show the pooled percentage of each group.}
+
+\item{x_transform, y_transform}{Axis transform: \code{"auto"} (the transform of
+a drawn gate, otherwise the channel transform of \code{gating}, otherwise
+logicle with \code{w} estimated from the data for fluorescence and linear for
+scatter and time),
 \code{"logicle"}, \code{"arcsinh"}, \code{"linear"}, or a transform object from
 \code{\link[=transform_logicle]{transform_logicle()}} or \code{\link[=transform_arcsinh]{transform_arcsinh()}}.}
 
@@ -71,5 +92,8 @@ plot_cells(samples, CD25)
 plot_cells(samples, CD4, Foxp3) |>
   split_plot(by = group) |>
   adjust_size(30, 30)
+
+# Gates following "Cells > Live" on CD4 vs Foxp3, with percentages
+plot_cells(samples, CD4, Foxp3, gating = gating, population = "Cells > Live")
 }
 }

@@ -16,8 +16,21 @@
 #'   samples you want to show.
 #' @param x,y Channels to plot, as names or strings (see [get_channels()]). Omit
 #'   `y` for a histogram.
-#' @param x_transform,y_transform Axis transform: `"auto"` (logicle with `w`
-#'   estimated from the data for fluorescence, linear for scatter and time),
+#' @param gating A gating from [new_gating()]. Its gates are drawn, and its
+#'   channel transforms are used for the axes.
+#' @param population The population to plot: a cell type or a path of gates
+#'   such as `"Cells > Live"` (see [get_frequencies()]). `NULL` plots all
+#'   events.
+#' @param gates Which gates to draw: `TRUE` draws every gate that follows
+#'   `population` in the gating tree and uses the plotted channels; `FALSE`
+#'   draws none; gate names draw only these.
+#' @param labels Whether to label gates with the percentage of the plotted
+#'   events inside them (percent of parent). Labels follow the panels: after
+#'   `split_plot(by = group)` they show the pooled percentage of each group.
+#' @param x_transform,y_transform Axis transform: `"auto"` (the transform of
+#'   a drawn gate, otherwise the channel transform of `gating`, otherwise
+#'   logicle with `w` estimated from the data for fluorescence and linear for
+#'   scatter and time),
 #'   `"logicle"`, `"arcsinh"`, `"linear"`, or a transform object from
 #'   [transform_logicle()] or [transform_arcsinh()].
 #' @param x_decades,y_decades Trim a biexponential axis to `c(neg, pos)`
@@ -41,29 +54,52 @@
 #' plot_cells(samples, CD4, Foxp3) |>
 #'   split_plot(by = group) |>
 #'   adjust_size(30, 30)
+#'
+#' # Gates following "Cells > Live" on CD4 vs Foxp3, with percentages
+#' plot_cells(samples, CD4, Foxp3, gating = gating, population = "Cells > Live")
 #' }
 #' @export
-plot_cells <- function(data, x, y = NULL, x_transform = "auto", y_transform = "auto",
+plot_cells <- function(data, x, y = NULL, gating = NULL, population = NULL, gates = TRUE,
+                       labels = TRUE, x_transform = "auto", y_transform = "auto",
                        x_decades = NULL, y_decades = NULL, max_events = Inf, bins = 256,
                        smooth = 1, colors = colors_pseudocolor) {
   data <- check_samples(data)
   x_key <- rlang::as_name(rlang::enquo(x))
   y_quo <- rlang::enquo(y)
   y_key <- if (rlang::quo_is_null(y_quo)) NULL else rlang::as_name(y_quo)
+  if (!is.null(gating)) {
+    gating <- check_gating(gating)
+  }
+  if (!(isTRUE(gates) || isFALSE(gates) || is.character(gates))) {
+    cli::cli_abort("{.arg gates} must be {.code TRUE}, {.code FALSE} or gate names.")
+  }
 
-  ev <- collect_events(data, c(x_key, y_key), max_events)
   x_info <- channel_info(data, x_key)
-  x_tr <- resolve_transform(x_transform, x_info, ev[[x_info$name]])
+  y_info <- if (is.null(y_key)) NULL else channel_info(data, y_key)
+  parent <- if (is.null(population)) {
+    data.frame(gate = character(), negate = logical())
+  } else {
+    if (is.null(gating)) cli::cli_abort("{.arg population} needs a {.arg gating}.")
+    resolve_population(gating, population)$steps
+  }
+  drawn <- if (is.null(gating)) NULL else gates_for_plot(gating, parent, x_info$name, y_info$name, gates)
+  has_gates <- !is.null(drawn) && nrow(drawn) > 0
+
+  ev <- collect_events(
+    data, c(x_key, y_key), max_events,
+    masks = population_masks(data, gating, population),
+    extra = if (has_gates) gate_membership(data, gating, drawn)
+  )
+  x_tr <- pick_transform(x_transform, x_info, ev[[x_info$name]], gating, drawn %||% gating_empty_drawn(), "x")
   x_limits <- axis_limits(x_tr, x_decades)
 
   if (is.null(y_key)) {
     plot <- rlang::inject(tidyplots::tidyplot(ev, x = !!rlang::sym(x_info$name))) |>
       add_mode_histogram(bins = bins, smooth = smooth) |>
-      tidyplots::adjust_y_axis(limits = c(0, 105)) |>
+      tidyplots::adjust_y_axis(limits = c(0, if (has_gates) histogram_gate_top else 105)) |>
       tidyplots::adjust_y_axis_title("% of max")
   } else {
-    y_info <- channel_info(data, y_key)
-    y_tr <- resolve_transform(y_transform, y_info, ev[[y_info$name]])
+    y_tr <- pick_transform(y_transform, y_info, ev[[y_info$name]], gating, drawn %||% gating_empty_drawn(), "y")
     y_limits <- axis_limits(y_tr, y_decades)
     plot <- rlang::inject(
       tidyplots::tidyplot(ev, x = !!rlang::sym(x_info$name), y = !!rlang::sym(y_info$name))
@@ -79,6 +115,25 @@ plot_cells <- function(data, x, y = NULL, x_transform = "auto", y_transform = "a
     tidyplots::adjust_x_axis_title(x_info$label)
   plot <- add_minor_ticks(plot, "x", x_tr)
 
+  if (is.null(y_key)) {
+    # tidyplots' adjust_y_axis() leaves a y computed by a stat alone, so the
+    # histogram's y scale is set directly.
+    plot <- suppressMessages(
+      plot + ggplot2::scale_y_continuous(breaks = c(0, 50, 100), expand = c(0, 0))
+    )
+  }
+
+  if (has_gates) {
+    plot <- add_gate_layers(
+      plot, data, gating, drawn,
+      x_tr = x_tr,
+      y_tr = if (is.null(y_key)) linear_transform() else y_tr,
+      x_limits = x_limits,
+      y_limits = if (is.null(y_key)) c(0, histogram_gate_top) else y_limits,
+      labels = labels
+    )
+  }
+
   # Titles are set with the title verbs (labs), not adjust_x_axis(title = ),
   # which would put them in the scale and block later adjust_x_axis_title().
   # Room for decade labels at the edges of neighbouring panels.
@@ -87,6 +142,12 @@ plot_cells <- function(data, x, y = NULL, x_transform = "auto", y_transform = "a
     plot <- tidyplots::split_plot(plot, by = .data$sample)
   }
   plot
+}
+
+gating_empty_drawn <- function() {
+  g <- empty_gates()
+  g$swapped <- logical()
+  g
 }
 
 # Minor ticks on biexponential axes. Set with guides(), which survives
