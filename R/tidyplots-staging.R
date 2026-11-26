@@ -132,7 +132,7 @@ estimate_logicle <- function(x, t = 262144, m = 4.5) {
   }
   r <- stats::quantile(neg, 0.05, names = FALSE)
   w <- (m - log10(t / abs(r))) / 2
-  min(max(w, 0), m / 2 - 0.1)
+  round(min(max(w, 0), m / 2 - 0.1), 3)
 }
 
 # TIDYPLOTS: move to tidyplots (R/transforms.R)

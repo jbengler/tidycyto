@@ -1,0 +1,506 @@
+# Gating object --------------------------------------------------------------------
+#
+# A gating is a set of plain tibbles without list-columns:
+# * gates:       one row per gate (geometry type, channels, the transforms it
+#                was drawn in).
+# * vertices:    one row per vertex; `sample` is NA for the default shape and
+#                a sample name for per-sample adjustments.
+# * populations: one row per step of a named cell type's path through gates;
+#                `negate` marks NOT steps.
+# * channels:    default transform per channel, for new gates and plots.
+# It holds no event data, so it can be saved, swapped and compared freely.
+
+#' Create a gating
+#'
+#' A gating holds all gates and all cell types of an analysis. It is separate
+#' from the data: the same gating is applied to any set of samples, and
+#' alternative gatings can be kept side by side and swapped.
+#'
+#' A gating is a list of four tibbles, which can be inspected, filtered and
+#' joined with dplyr:
+#'
+#' * `gates`: one row per gate, with its type, channels and the axis
+#'   transforms it was drawn in.
+#' * `vertices`: one row per vertex of every gate, in linear data units.
+#'   Rows with a `sample` are per-sample adjustments (see [adjust_gate()]).
+#' * `populations`: one row per step of each cell type, see
+#'   [add_population()].
+#' * `channels`: the default transform of every channel, used for new gates
+#'   and for plots, so axes are the same across the whole experiment.
+#'
+#' @param samples A tibble of samples from [read_fcs()]. If given, channel
+#'   transforms are set up from the data: logicle with the width of the linear
+#'   region estimated from the pooled events for fluorescence channels, linear
+#'   for scatter and time. Without samples, channel transforms are added with
+#'   defaults as gates are added.
+#' @param max_events Events per sample used to estimate the transforms.
+#'
+#' @returns A gating.
+#' @seealso [add_gate()], [add_population()], [write_gating()]
+#' @examples
+#' \dontrun{
+#' gating <- new_gating(samples) |>
+#'   add_gate("Cells", gate_polygon(FSC_A, SSC_A, cells_vertices)) |>
+#'   add_gate("CD4+", gate_interval(CD4, min = 3000)) |>
+#'   add_population("CD4 T cells", "Cells > CD4+")
+#' }
+#' @export
+new_gating <- function(samples = NULL, max_events = 10000) {
+  channels <- empty_channels()
+  if (!is.null(samples)) {
+    samples <- check_samples(samples)
+    channels <- channels_from_samples(samples, max_events)
+  }
+  new_gating_object(
+    gates = empty_gates(),
+    vertices = empty_vertices(),
+    populations = empty_populations(),
+    channels = channels
+  )
+}
+
+new_gating_object <- function(gates, vertices, populations, channels) {
+  structure(
+    list(gates = gates, vertices = vertices, populations = populations, channels = channels),
+    class = "tidycyto_gating"
+  )
+}
+
+#' Test if an object is a gating
+#'
+#' @param x An object.
+#' @returns `TRUE` if `x` is a gating from [new_gating()], otherwise `FALSE`.
+#' @export
+is_gating <- function(x) {
+  inherits(x, "tidycyto_gating")
+}
+
+check_gating <- function(gating, arg = rlang::caller_arg(gating), call = rlang::caller_env()) {
+  if (!is_gating(gating)) {
+    cli::cli_abort(
+      c("{.arg {arg}} must be a gating.", "i" = "Create one with {.fn new_gating}."),
+      call = call
+    )
+  }
+  gating
+}
+
+# Table schemas -------------------------------------------------------------------------
+
+transform_columns <- function(prefix) {
+  stats::setNames(
+    list(character(), numeric(), numeric(), numeric(), numeric(), numeric()),
+    paste0(prefix, c("transform", "t", "w", "m", "a", "cofactor"))
+  )
+}
+
+empty_gates <- function() {
+  tibble::as_tibble(c(
+    list(gate = character(), gate_set = character(), type = character(), quadrant = character(),
+         x = character(), y = character()),
+    transform_columns("x_"),
+    transform_columns("y_")
+  ))
+}
+
+empty_vertices <- function() {
+  tibble::tibble(gate = character(), sample = character(), vertex = integer(), x = numeric(), y = numeric())
+}
+
+empty_populations <- function() {
+  tibble::tibble(population = character(), step = integer(), gate = character(), negate = logical())
+}
+
+empty_channels <- function() {
+  tibble::as_tibble(c(list(channel = character()), transform_columns("")))
+}
+
+# A transform as one row of columns with a prefix, and back.
+transform_to_row <- function(transform, prefix) {
+  p <- transform$params
+  num <- function(v) if (is.null(v)) NA_real_ else as.numeric(v)
+  stats::setNames(
+    list(p$type, num(p$t), num(p$w), num(p$m), num(p$a), num(p$cofactor)),
+    paste0(prefix, c("transform", "t", "w", "m", "a", "cofactor"))
+  )
+}
+
+transform_from_row <- function(row, prefix) {
+  get <- function(field) row[[paste0(prefix, field)]]
+  type <- get("transform")
+  if (is.na(type)) {
+    return(NULL)
+  }
+  params <- switch(type,
+    logicle = list(type = "logicle", t = get("t"), w = get("w"), m = get("m"), a = get("a")),
+    arcsinh = list(type = "arcsinh", cofactor = get("cofactor"), t = get("t")),
+    linear = list(type = "linear", t = get("t"))
+  )
+  build_transform(params)
+}
+
+# Channel transforms --------------------------------------------------------------------
+
+channels_from_samples <- function(samples, max_events) {
+  info <- vctrs::vec_data(samples$events)[[1]]$channels
+  keys <- info$name
+  ev <- collect_events(samples, keys, max_events)
+  rows <- lapply(seq_along(keys), function(i) {
+    ch <- channel_info(samples, keys[i])
+    tr <- resolve_transform("auto", ch, ev[[ch$name]])
+    tibble::as_tibble(c(list(channel = ch$name), transform_to_row(tr, "")))
+  })
+  vctrs::vec_rbind(empty_channels(), !!!rows)
+}
+
+# Transform of a channel: from the gating, or a default that is added to it.
+channel_transform <- function(gating, channel) {
+  row <- gating$channels[gating$channels$channel == channel, , drop = FALSE]
+  if (nrow(row) == 1) {
+    return(list(gating = gating, transform = transform_from_row(row, "")))
+  }
+  type <- channel_type(channel)
+  transform <- if (type == "fluorescence") transform_logicle() else linear_transform()
+  gating$channels <- vctrs::vec_rbind(
+    gating$channels,
+    tibble::as_tibble(c(list(channel = channel), transform_to_row(transform, "")))
+  )
+  list(gating = gating, transform = transform)
+}
+
+# Adding and removing gates -------------------------------------------------------------
+
+#' Add, adjust and remove gates
+#'
+#' * `add_gate()` adds a gate to a gating. Quadrant gates add four gates.
+#' * `adjust_gate()` changes the shape of a gate, for all samples or, with
+#'   `sample`, only for some. Per-sample shapes cover samples that need a
+#'   nudged gate, for example after a shift between batches.
+#' * `remove_gate()` removes a gate that no cell type uses.
+#'
+#' @param gating A gating from [new_gating()].
+#' @param name Gate name. For quadrant gates, `NULL` (names from
+#'   [gate_quadrant()]) or four names. For `adjust_gate()` on a quadrant gate,
+#'   the name of any of its four gates; all four move together.
+#' @param gate A gate from [gate_polygon()], [gate_rectangle()],
+#'   [gate_interval()] or [gate_quadrant()]. For `adjust_gate()`, a gate of
+#'   the same type and channels.
+#' @param sample Sample names (values of the `sample` column of
+#'   [read_fcs()]) to adjust the gate for. `NULL` changes the default shape.
+#' @returns The updated gating.
+#' @examples
+#' g <- new_gating() |>
+#'   add_gate("CD4+", gate_interval(CD4, min = 3000)) |>
+#'   adjust_gate("CD4+", gate_interval(CD4, min = 4000), sample = "donor_7")
+#' g$vertices
+#' @export
+add_gate <- function(gating, name, gate) {
+  gating <- check_gating(gating)
+  if (!is_gate(gate)) {
+    cli::cli_abort("{.arg gate} must be a gate, for example from {.fn gate_polygon}.")
+  }
+  names <- gate_names(gate, if (missing(name)) NULL else name)
+  existing <- intersect(names, gating$gates$gate)
+  if (length(existing) > 0) {
+    cli::cli_abort(
+      c(
+        "{cli::qty(existing)}Gate{?s} {.val {existing}} already exist{?s/}.",
+        "i" = "Use {.fn adjust_gate} to change a gate, or {.fn remove_gate} first."
+      )
+    )
+  }
+
+  res <- resolve_gate_transforms(gating, gate)
+  gating <- res$gating
+  gate <- res$gate
+
+  rows <- lapply(seq_along(names), function(i) {
+    tibble::as_tibble(c(
+      list(
+        gate = names[i],
+        gate_set = names[1],
+        type = gate$type,
+        quadrant = if (gate$type == "quadrant") quadrant_positions[i] else NA_character_,
+        x = gate$x,
+        y = gate$y
+      ),
+      transform_to_row(gate$x_transform, "x_"),
+      if (is.null(gate$y_transform)) {
+        stats::setNames(as.list(rep(NA, 6)), names(transform_columns("y_")))
+      } else {
+        transform_to_row(gate$y_transform, "y_")
+      }
+    ))
+  })
+  gating$gates <- vctrs::vec_rbind(empty_gates(), gating$gates, !!!rows)
+  gating$vertices <- vctrs::vec_rbind(
+    gating$vertices,
+    !!!lapply(names, function(n) vertex_rows(n, NA_character_, gate$vertices))
+  )
+  gating
+}
+
+gate_names <- function(gate, name, call = rlang::caller_env()) {
+  if (gate$type == "quadrant") {
+    name <- name %||% gate$names
+    if (!is.character(name) || length(name) != 4 || anyNA(name) || anyDuplicated(name)) {
+      cli::cli_abort("A quadrant gate needs four different names, or {.code NULL} for the defaults.", call = call)
+    }
+    return(name)
+  }
+  if (!is.character(name) || length(name) != 1 || is.na(name) || name == "") {
+    cli::cli_abort("{.arg name} must be a single, non-empty string.", call = call)
+  }
+  if (grepl(">", name, fixed = TRUE) || startsWith(name, "!")) {
+    cli::cli_abort("Gate names can't contain {.val >} or start with {.val !}; they are used in population paths.", call = call)
+  }
+  name
+}
+
+# Transforms a gate was drawn in: its own, or the channel defaults. A channel
+# the gating doesn't know yet gets the gate's transform as its default.
+resolve_gate_transforms <- function(gating, gate) {
+  for (axis in c("x", "y")) {
+    channel <- gate[[axis]]
+    field <- paste0(axis, "_transform")
+    if (is.na(channel)) {
+      next
+    }
+    known <- channel %in% gating$channels$channel
+    if (is.null(gate[[field]])) {
+      res <- channel_transform(gating, channel)
+      gating <- res$gating
+      gate[[field]] <- res$transform
+    } else if (!known) {
+      gating$channels <- vctrs::vec_rbind(
+        gating$channels,
+        tibble::as_tibble(c(list(channel = channel), transform_to_row(gate[[field]], "")))
+      )
+    }
+  }
+  list(gating = gating, gate = gate)
+}
+
+vertex_rows <- function(gate, sample, vertices) {
+  tibble::tibble(
+    gate = gate,
+    sample = sample,
+    vertex = seq_len(nrow(vertices)),
+    x = vertices$x,
+    y = vertices$y
+  )
+}
+
+#' @rdname add_gate
+#' @export
+adjust_gate <- function(gating, name, gate, sample = NULL) {
+  gating <- check_gating(gating)
+  row <- gating$gates[gating$gates$gate == name, , drop = FALSE]
+  if (nrow(row) == 0) {
+    cli::cli_abort("Can't find gate {.val {name}}.")
+  }
+  if (!is_gate(gate) || gate$type != row$type || gate$x != row$x || !identical(gate$y, row$y)) {
+    cli::cli_abort(
+      "{.arg gate} must be a {row$type} gate on the same channels as {.val {name}}."
+    )
+  }
+  if (!is.null(sample) && (!is.character(sample) || anyNA(sample) || length(sample) == 0)) {
+    cli::cli_abort("{.arg sample} must be a character vector of sample names, or {.code NULL}.")
+  }
+  members <- gating$gates$gate[gating$gates$gate_set == row$gate_set]
+  targets <- sample %||% NA_character_
+  v <- gating$vertices
+  # `%in%` matches NA to NA, so this also covers the default shape.
+  drop <- v$gate %in% members & v$sample %in% targets
+  rows <- list()
+  for (m in members) {
+    for (s in targets) {
+      rows <- c(rows, list(vertex_rows(m, s, gate$vertices)))
+    }
+  }
+  gating$vertices <- vctrs::vec_rbind(v[!drop, ], !!!rows)
+  gating
+}
+
+#' @rdname add_gate
+#' @export
+remove_gate <- function(gating, name) {
+  gating <- check_gating(gating)
+  missing <- setdiff(name, gating$gates$gate)
+  if (length(missing) > 0) {
+    cli::cli_abort("{cli::qty(missing)}Can't find gate{?s} {.val {missing}}.")
+  }
+  used <- gating$populations[gating$populations$gate %in% name, , drop = FALSE]
+  if (nrow(used) > 0) {
+    cli::cli_abort(
+      c(
+        "{cli::qty(unique(used$gate))}Gate{?s} {.val {unique(used$gate)}} {?is/are} used by {.val {unique(used$population)}}.",
+        "i" = "Remove these populations first with {.fn remove_population}."
+      )
+    )
+  }
+  gating$gates <- gating$gates[!gating$gates$gate %in% name, ]
+  gating$vertices <- gating$vertices[!gating$vertices$gate %in% name, ]
+  gating
+}
+
+# Populations -------------------------------------------------------------------------
+
+#' Add and remove cell types
+#'
+#' A cell type is a path through gates, read from left to right: each gate is
+#' applied to the events of the previous step. `"Cells > Live > CD3+ > CD4+ >
+#' Foxp3+"` defines regulatory T cells. A leading `!` negates a gate:
+#' `"Cells > Live > CD3+ > CD4+ > !Foxp3+"` are conventional CD4 T cells.
+#'
+#' Every step of a path is a population too, named by its path (`"Cells >
+#' Live > CD3+"`), so the frequency of each cell type within its parent is
+#' always defined. Cell types that share the first steps of their paths form
+#' the gating tree.
+#'
+#' @param gating A gating from [new_gating()].
+#' @param name Name of the cell type, for example `"Tregs"`.
+#' @param path The path, as a single string with steps separated by `>`, or as
+#'   a character vector of gate names.
+#' @returns The updated gating.
+#' @examples
+#' new_gating() |>
+#'   add_gate("CD4+", gate_interval(CD4, min = 3000)) |>
+#'   add_gate("Foxp3+", gate_interval(Foxp3, min = 800)) |>
+#'   add_population("Tregs", "CD4+ > Foxp3+") |>
+#'   add_population("Tconv", "CD4+ > !Foxp3+")
+#' @export
+add_population <- function(gating, name, path) {
+  gating <- check_gating(gating)
+  if (!is.character(name) || length(name) != 1 || is.na(name) || name == "") {
+    cli::cli_abort("{.arg name} must be a single, non-empty string.")
+  }
+  if (name %in% gating$populations$population) {
+    cli::cli_abort(
+      c("Population {.val {name}} already exists.", "i" = "Remove it first with {.fn remove_population}.")
+    )
+  }
+  steps <- parse_path(path)
+  missing <- setdiff(steps$gate, gating$gates$gate)
+  if (length(missing) > 0) {
+    cli::cli_abort(
+      c(
+        "{cli::qty(missing)}Can't find gate{?s} {.val {missing}}.",
+        "i" = "Add gates with {.fn add_gate} before using them in a path."
+      )
+    )
+  }
+  rows <- tibble::tibble(population = name, step = seq_len(nrow(steps)), gate = steps$gate, negate = steps$negate)
+  gating$populations <- vctrs::vec_rbind(gating$populations, rows)
+  gating
+}
+
+#' @rdname add_population
+#' @export
+remove_population <- function(gating, name) {
+  gating <- check_gating(gating)
+  missing <- setdiff(name, gating$populations$population)
+  if (length(missing) > 0) {
+    cli::cli_abort("{cli::qty(missing)}Can't find population{?s} {.val {missing}}.")
+  }
+  gating$populations <- gating$populations[!gating$populations$population %in% name, ]
+  gating
+}
+
+parse_path <- function(path, call = rlang::caller_env()) {
+  if (!is.character(path) || length(path) == 0 || anyNA(path)) {
+    cli::cli_abort("{.arg path} must be a string like {.val Cells > Live > CD3+}, or a character vector of gate names.", call = call)
+  }
+  if (length(path) == 1) {
+    path <- strsplit(path, ">", fixed = TRUE)[[1]]
+  }
+  path <- trimws(path)
+  if (any(path == "" | path == "!")) {
+    cli::cli_abort("{.arg path} has an empty step.", call = call)
+  }
+  negate <- startsWith(path, "!")
+  gate <- trimws(sub("^!", "", path))
+  if (anyDuplicated(gate)) {
+    cli::cli_abort("{.arg path} uses gate {.val {gate[duplicated(gate)]}} twice.", call = call)
+  }
+  data.frame(gate = gate, negate = negate, stringsAsFactors = FALSE)
+}
+
+# Path strings ("Cells > Live > !Foxp3+") from populations rows of one population.
+path_label <- function(gate, negate) {
+  paste0(ifelse(negate, "!", ""), gate, collapse = " > ")
+}
+
+# Printing ------------------------------------------------------------------------------
+
+#' @export
+format.tidycyto_gating <- function(x, ...) {
+  n_gates <- nrow(x$gates)
+  n_pops <- length(unique(x$populations$population))
+  n_over <- length(unique(stats::na.omit(x$vertices$sample)))
+  c(
+    sprintf(
+      "<gating> %d gate%s, %d cell type%s, %d channel%s%s",
+      n_gates, if (n_gates == 1) "" else "s",
+      n_pops, if (n_pops == 1) "" else "s",
+      nrow(x$channels), if (nrow(x$channels) == 1) "" else "s",
+      if (n_over > 0) sprintf(", adjusted for %d sample%s", n_over, if (n_over == 1) "" else "s") else ""
+    )
+  )
+}
+
+#' @export
+print.tidycyto_gating <- function(x, ...) {
+  cat(format(x), "\n", sep = "")
+  if (nrow(x$populations) > 0) {
+    cat("\n")
+    print(gating_tree(x))
+  }
+  if (nrow(x$gates) > 0) {
+    cat("\nGates:\n")
+    times <- if (cli::is_utf8_output()) " \u00d7 " else " x "
+    channels <- ifelse(is.na(x$gates$y), x$gates$x, paste0(x$gates$x, times, x$gates$y))
+    n_adj <- vapply(x$gates$gate, function(g) {
+      length(unique(stats::na.omit(x$vertices$sample[x$vertices$gate == g])))
+    }, integer(1))
+    adj <- ifelse(n_adj > 0, sprintf(" (adjusted for %d sample%s)", n_adj, ifelse(n_adj == 1, "", "s")), "")
+    width <- max(nchar(x$gates$gate))
+    lines <- sprintf("  %-*s  %-9s %s%s", width, x$gates$gate, x$gates$type, channels, adj)
+    cat(lines, sep = "\n")
+  }
+  invisible(x)
+}
+
+# Tree of all populations: nodes are path prefixes, labelled by their last
+# step and by the cell types that end there.
+gating_tree <- function(gating) {
+  pops <- gating$populations
+  pops <- pops[order(match(pops$population, unique(pops$population)), pops$step), ]
+  ids <- character()
+  labels <- character()
+  parents <- character()
+  for (p in unique(pops$population)) {
+    steps <- pops[pops$population == p, ]
+    for (i in seq_len(nrow(steps))) {
+      id <- path_label(steps$gate[seq_len(i)], steps$negate[seq_len(i)])
+      if (!id %in% ids) {
+        ids <- c(ids, id)
+        labels <- c(labels, path_label(steps$gate[i], steps$negate[i]))
+        parents <- c(parents, if (i == 1) "All events" else path_label(steps$gate[seq_len(i - 1)], steps$negate[seq_len(i - 1)]))
+      }
+    }
+  }
+  ends <- vapply(unique(pops$population), function(p) {
+    s <- pops[pops$population == p, ]
+    path_label(s$gate, s$negate)
+  }, character(1))
+  names_at <- vapply(ids, function(id) paste(names(ends)[ends == id], collapse = ", "), character(1))
+  labels <- ifelse(names_at == "", labels, paste0(labels, "  [", names_at, "]"))
+  nodes <- data.frame(
+    id = c("All events", ids),
+    label = c("All events", labels),
+    stringsAsFactors = FALSE
+  )
+  nodes$children <- lapply(nodes$id, function(id) ids[parents == id])
+  cli::tree(nodes[c("id", "children", "label")], root = "All events")
+}
