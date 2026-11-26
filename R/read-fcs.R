@@ -261,25 +261,45 @@ get_spillover <- function(data, sample = 1) {
 #' @param data A tibble of samples from [read_fcs()].
 #' @param ... Channels to return, as names or strings (see [get_channels()]). If
 #'   empty, all channels.
-#' @param max_events Maximum number of events per sample. Larger samples are
-#'   thinned to evenly spaced events, which is deterministic and keeps events
-#'   from the whole acquisition.
+#' @param gating,population Return only the events of `population`: a cell
+#'   type or a path of gates (see [get_frequencies()]) of `gating`.
+#' @param max_events Maximum number of events per sample (within `population`,
+#'   if given). Larger samples are thinned to evenly spaced events, which is
+#'   deterministic and keeps events from the whole acquisition.
 #' @returns A tibble.
 #' @examples
 #' \dontrun{
 #' samples |> get_cells(CD4, CD8, max_events = 10000)
+#' samples |> get_cells(CD25, Ctla4, gating = gating, population = "Tregs")
 #' }
 #' @export
-get_cells <- function(data, ..., max_events = Inf) {
+get_cells <- function(data, ..., gating = NULL, population = NULL, max_events = Inf) {
   data <- check_samples(data)
   keys <- vapply(rlang::ensyms(...), rlang::as_string, character(1))
-  collect_events(data, keys, max_events)
+  masks <- population_masks(data, gating, population)
+  collect_events(data, keys, max_events, masks = masks)
+}
+
+# Per-sample event masks of a population, or NULL for all events.
+population_masks <- function(data, gating, population, call = rlang::caller_env()) {
+  if (is.null(population)) {
+    return(NULL)
+  }
+  if (is.null(gating)) {
+    cli::cli_abort("{.arg population} needs a {.arg gating}.", call = call)
+  }
+  gating <- check_gating(gating, call = call)
+  p <- resolve_population(gating, population, call = call)
+  samples <- sample_names(data)
+  lapply(seq_along(vctrs::vec_data(data$events)), function(i) {
+    path_mask(vctrs::vec_data(data$events)[[i]], samples[i], gating, p$steps, call = call)
+  })
 }
 
 # Wide tibble of metadata + channel columns; channel columns are named by the
 # channel name in the first sample, so samples with different detectors for
 # the same marker line up.
-collect_events <- function(data, keys, max_events = Inf, call = rlang::caller_env()) {
+collect_events <- function(data, keys, max_events = Inf, masks = NULL, call = rlang::caller_env()) {
   recs <- vctrs::vec_data(data$events)
   if (length(keys) == 0) {
     keys <- recs[[1]]$channels$name
@@ -289,7 +309,8 @@ collect_events <- function(data, keys, max_events = Inf, call = rlang::caller_en
   meta <- data[setdiff(names(data), "events")]
   parts <- lapply(seq_along(recs), function(i) {
     m <- event_matrix(recs[[i]])
-    rows <- thin_rows(nrow(m), max_events)
+    rows <- if (is.null(masks)) seq_len(nrow(m)) else which(masks[[i]])
+    rows <- rows[thin_rows(length(rows), max_events)]
     values <- m[rows, idx[[i]], drop = FALSE]
     colnames(values) <- names_out
     out <- meta[rep(i, length(rows)), , drop = FALSE]

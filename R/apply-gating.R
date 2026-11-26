@@ -1,0 +1,282 @@
+# Applying gates ---------------------------------------------------------------------
+#
+# Gate membership is a logical vector over all events of a sample. Each gate is
+# evaluated on all events (not only those of its parent), and a population is
+# the AND over the steps of its path, with NOT steps negated. This gives the
+# same result as gating step by step, and lets every gate mask be cached on its
+# own: gatings that share gates, and populations that share path steps, reuse
+# the same masks.
+
+# Definition of one gate for one sample: the gate row and the vertices that
+# apply (the per-sample adjustment if there is one, otherwise the default).
+gate_definition <- function(gating, gate, sample) {
+  row <- gating$gates[gating$gates$gate == gate, , drop = FALSE]
+  v <- gating$vertices[gating$vertices$gate == gate, , drop = FALSE]
+  own <- if (is.na(sample)) v[0, ] else v[v$sample %in% sample, , drop = FALSE]
+  v <- if (nrow(own) > 0) own else v[is.na(v$sample), , drop = FALSE]
+  v <- v[order(v$vertex), , drop = FALSE]
+  list(row = row, vertices = data.frame(x = v$x, y = v$y))
+}
+
+# Membership of the events of one events element in one gate.
+gate_mask <- function(e, sample, gating, gate, call = rlang::caller_env()) {
+  def <- gate_definition(gating, gate, sample)
+  key <- paste0("gate#", rlang::hash(list(event_key(e), as.list(def$row[setdiff(names(def$row), c("gate", "gate_set"))]), def$vertices)))
+  hit <- the$cache[[key]]
+  if (!is.null(hit)) {
+    return(hit)
+  }
+  m <- event_matrix(e)
+  row <- def$row
+  values <- function(channel) {
+    j <- channel_index(e$channels, channel)
+    if (is.na(j)) {
+      cli::cli_abort(
+        c(
+          "Gate {.val {gate}} uses channel {.val {channel}}, which {.file {basename(e$path)}} doesn't have.",
+          "i" = "Available: {.val {e$channels$name}}."
+        ),
+        call = call
+      )
+    }
+    m[, j]
+  }
+  x <- values(row$x)
+  v <- def$vertices
+  mask <- switch(row$type,
+    interval = x >= v$x[1] & x < v$x[2],
+    rectangle = {
+      y <- values(row$y)
+      x >= v$x[1] & x < v$x[2] & y >= v$y[1] & y < v$y[2]
+    },
+    quadrant = {
+      y <- values(row$y)
+      right <- x >= v$x[1]
+      top <- y >= v$y[1]
+      switch(row$quadrant,
+        "x+y+" = right & top,
+        "x-y+" = !right & top,
+        "x-y-" = !right & !top,
+        "x+y-" = right & !top
+      )
+    },
+    polygon = {
+      y <- values(row$y)
+      # Straight edges in the display space the gate was drawn in.
+      tx <- transform_from_row(row, "x_")
+      ty <- transform_from_row(row, "y_")
+      point_in_polygon(tx$transform(x), ty$transform(y), tx$transform(v$x), ty$transform(v$y))
+    }
+  )
+  mask[is.na(mask)] <- FALSE
+  cache_store(key, mask)
+  mask
+}
+
+# Even-odd rule (ray casting), vectorised over points.
+point_in_polygon <- function(px, py, vx, vy) {
+  inside <- logical(length(px))
+  n <- length(vx)
+  j <- n
+  for (i in seq_len(n)) {
+    crosses <- (vy[i] > py) != (vy[j] > py)
+    hit <- crosses & (px < (vx[j] - vx[i]) * (py - vy[i]) / (vy[j] - vy[i]) + vx[i])
+    hit[is.na(hit)] <- FALSE
+    inside <- xor(inside, hit)
+    j <- i
+  }
+  inside
+}
+
+# Membership in a path (data frame of gate, negate); an empty path is all events.
+path_mask <- function(e, sample, gating, steps, call = rlang::caller_env()) {
+  mask <- rep(TRUE, e$layout$n_events)
+  for (i in seq_len(nrow(steps))) {
+    g <- gate_mask(e, sample, gating, steps$gate[i], call = call)
+    mask <- mask & if (steps$negate[i]) !g else g
+  }
+  mask
+}
+
+# Populations ----------------------------------------------------------------------------
+
+# A population reference: the name of a cell type, or a path ("Cells > Live").
+# Returns the label used in results, the path string and the steps.
+resolve_population <- function(gating, population, call = rlang::caller_env()) {
+  if (!is.character(population) || length(population) != 1 || is.na(population)) {
+    cli::cli_abort("A population must be a single string: a cell type or a path.", call = call)
+  }
+  pops <- gating$populations
+  if (population %in% pops$population) {
+    s <- pops[pops$population == population, , drop = FALSE]
+    s <- s[order(s$step), , drop = FALSE]
+    steps <- data.frame(gate = s$gate, negate = s$negate, stringsAsFactors = FALSE)
+    label <- population
+  } else {
+    steps <- rlang::try_fetch(parse_path(population), error = function(e) NULL)
+    if (is.null(steps) || !all(steps$gate %in% gating$gates$gate)) {
+      cli::cli_abort(
+        c(
+          "Can't find population {.val {population}}.",
+          "i" = "Use a cell type ({.val {unique(pops$population)}}) or a path of gates such as {.val Cells > Live}."
+        ),
+        call = call
+      )
+    }
+    label <- path_label(steps$gate, steps$negate)
+  }
+  list(label = label, path = path_label(steps$gate, steps$negate), steps = steps)
+}
+
+resolve_populations <- function(gating, populations, call = rlang::caller_env()) {
+  populations <- populations %||% unique(gating$populations$population)
+  if (length(populations) == 0) {
+    cli::cli_abort(
+      c("The gating has no cell types.", "i" = "Add them with {.fn add_population}, or name paths in {.arg populations}."),
+      call = call
+    )
+  }
+  lapply(populations, resolve_population, gating = gating, call = call)
+}
+
+sample_names <- function(data) {
+  if ("sample" %in% names(data)) as.character(data$sample) else rep(NA_character_, nrow(data))
+}
+
+# Frequencies ----------------------------------------------------------------------------
+
+#' Get population frequencies
+#'
+#' Counts the events of each cell type in each sample and returns a long
+#' tibble, one row per sample and population, ready for tidyplots.
+#'
+#' @param data A tibble of samples from [read_fcs()].
+#' @param gating A gating from [new_gating()].
+#' @param populations Cell types (see [add_population()]) or paths of gates
+#'   such as `"Cells > Live > CD3+"`. `NULL` returns all cell types of the
+#'   gating.
+#' @param of A population to also report frequencies of, for example `"Cells >
+#'   Live"` for "% of live cells". It must be a step on the path of each
+#'   population, otherwise the frequency is `NA`.
+#'
+#' @returns A tibble with the sample metadata and the columns:
+#'   * `population`: name of the cell type, or the path if not named.
+#'   * `path`: the path through gates.
+#'   * `parent`: the path of the parent population (`"All events"` for the
+#'     first step).
+#'   * `count`, `parent_count`, `total_count`: events in the population, its
+#'     parent and the sample.
+#'   * `percent_of_parent`, `percent_of_total`: frequencies in percent.
+#'   * with `of`: `reference`, `reference_count` and `percent_of_reference`.
+#'
+#' @examples
+#' \dontrun{
+#' get_frequencies(samples, gating)
+#' get_frequencies(samples, gating, "Tregs", of = "Cells > Live")
+#' }
+#' @export
+get_frequencies <- function(data, gating, populations = NULL, of = NULL) {
+  data <- check_samples(data)
+  gating <- check_gating(gating)
+  pops <- resolve_populations(gating, populations)
+  ref <- if (is.null(of)) NULL else resolve_population(gating, of)
+  recs <- vctrs::vec_data(data$events)
+  samples <- sample_names(data)
+  meta <- data[setdiff(names(data), "events")]
+
+  rows <- lapply(seq_along(recs), function(i) {
+    e <- recs[[i]]
+    total <- e$layout$n_events
+    ref_count <- if (is.null(ref)) NA_real_ else sum(path_mask(e, samples[i], gating, ref$steps))
+    lapply(pops, function(p) {
+      n <- nrow(p$steps)
+      parent <- p$steps[seq_len(n - 1), , drop = FALSE]
+      count <- sum(path_mask(e, samples[i], gating, p$steps))
+      parent_count <- if (n > 1) sum(path_mask(e, samples[i], gating, parent)) else total
+      out <- tibble::tibble(
+        population = p$label,
+        path = p$path,
+        parent = if (n > 1) path_label(parent$gate, parent$negate) else "All events",
+        count = as.integer(count),
+        parent_count = as.integer(parent_count),
+        total_count = as.integer(total),
+        percent_of_parent = 100 * count / parent_count,
+        percent_of_total = 100 * count / total
+      )
+      if (!is.null(ref)) {
+        on_path <- is_prefix(ref$steps, p$steps)
+        out$reference <- ref$label
+        out$reference_count <- as.integer(ref_count)
+        out$percent_of_reference <- if (on_path) 100 * count / ref_count else NA_real_
+      }
+      tibble::as_tibble(c(meta[i, , drop = FALSE], out))
+    })
+  })
+  vctrs::vec_rbind(!!!unlist(rows, recursive = FALSE))
+}
+
+is_prefix <- function(prefix, steps) {
+  n <- nrow(prefix)
+  n <= nrow(steps) &&
+    identical(prefix$gate, steps$gate[seq_len(n)]) &&
+    identical(prefix$negate, steps$negate[seq_len(n)])
+}
+
+# MFI ---------------------------------------------------------------------------------
+
+#' Get median fluorescence intensities
+#'
+#' Summarises markers within each cell type and sample and returns a long
+#' tibble, one row per sample, population and marker, ready for tidyplots.
+#' Values are compensated and on the linear scale.
+#'
+#' @inheritParams get_frequencies
+#' @param ... Markers (channels) to summarise, as names or strings (see
+#'   [get_channels()]).
+#' @param statistic `"median"` (the usual MFI) or `"mean"`.
+#'
+#' @returns A tibble with the sample metadata and the columns `population`,
+#'   `path`, `marker`, `statistic`, `value` and `count` (events the value is
+#'   based on; `value` is `NA` if there are none).
+#' @examples
+#' \dontrun{
+#' get_mfi(samples, gating, CD25, Ctla4, populations = c("Tregs", "Tconv"))
+#' }
+#' @export
+get_mfi <- function(data, gating, ..., populations = NULL, statistic = c("median", "mean")) {
+  data <- check_samples(data)
+  gating <- check_gating(gating)
+  statistic <- rlang::arg_match(statistic)
+  markers <- vapply(rlang::ensyms(...), rlang::as_string, character(1))
+  if (length(markers) == 0) {
+    cli::cli_abort("Name at least one marker in {.arg ...}, for example {.code get_mfi(samples, gating, CD25)}.")
+  }
+  pops <- resolve_populations(gating, populations)
+  idx <- resolve_channels(data$events, markers)
+  names_out <- vctrs::vec_data(data$events)[[1]]$channels$name[idx[[1]]]
+  recs <- vctrs::vec_data(data$events)
+  samples <- sample_names(data)
+  meta <- data[setdiff(names(data), "events")]
+  summarise <- switch(statistic, median = stats::median, mean = mean)
+
+  rows <- lapply(seq_along(recs), function(i) {
+    e <- recs[[i]]
+    m <- event_matrix(e)
+    lapply(pops, function(p) {
+      mask <- path_mask(e, samples[i], gating, p$steps)
+      count <- sum(mask)
+      values <- vapply(idx[[i]], function(j) if (count > 0) summarise(m[mask, j]) else NA_real_, numeric(1), USE.NAMES = FALSE)
+      values <- unname(values)
+      out <- tibble::tibble(
+        population = p$label,
+        path = p$path,
+        marker = names_out,
+        statistic = statistic,
+        value = values,
+        count = as.integer(count)
+      )
+      tibble::as_tibble(c(meta[rep(i, nrow(out)), , drop = FALSE], out))
+    })
+  })
+  vctrs::vec_rbind(!!!unlist(rows, recursive = FALSE))
+}

@@ -4,7 +4,7 @@
 \alias{get_cells}
 \title{Get single-cell data}
 \usage{
-get_cells(data, ..., max_events = Inf)
+get_cells(data, ..., gating = NULL, population = NULL, max_events = Inf)
 }
 \arguments{
 \item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}.}
@@ -12,9 +12,12 @@ get_cells(data, ..., max_events = Inf)
 \item{...}{Channels to return, as names or strings (see \code{\link[=get_channels]{get_channels()}}). If
 empty, all channels.}
 
-\item{max_events}{Maximum number of events per sample. Larger samples are
-thinned to evenly spaced events, which is deterministic and keeps events
-from the whole acquisition.}
+\item{gating, population}{Return only the events of \code{population}: a cell
+type or a path of gates (see \code{\link[=get_frequencies]{get_frequencies()}}) of \code{gating}.}
+
+\item{max_events}{Maximum number of events per sample (within \code{population},
+if given). Larger samples are thinned to evenly spaced events, which is
+deterministic and keeps events from the whole acquisition.}
 }
 \value{
 A tibble.
@@ -27,5 +30,6 @@ channel. Values are compensated and on the linear scale.
 \examples{
 \dontrun{
 samples |> get_cells(CD4, CD8, max_events = 10000)
+samples |> get_cells(CD25, Ctla4, gating = gating, population = "Tregs")
 }
 }
