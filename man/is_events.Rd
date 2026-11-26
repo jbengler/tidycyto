@@ -15,6 +15,6 @@ is_events(x)
 \description{
 Events vectors are the \code{events} column of \code{\link[=read_fcs]{read_fcs()}}. Each element is a
 lazy reference to the single-cell data of one FCS file. Values are only read
-when needed, for example by \code{\link[=facs_plot]{facs_plot()}} or \code{\link[=cell_events]{cell_events()}}, and then
+when needed, for example by \code{\link[=plot_cells]{plot_cells()}} or \code{\link[=get_cells]{get_cells()}}, and then
 cached for the session.
 }

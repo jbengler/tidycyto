@@ -14,7 +14,7 @@ new_events <- function(x = list()) {
 #'
 #' Events vectors are the `events` column of [read_fcs()]. Each element is a
 #' lazy reference to the single-cell data of one FCS file. Values are only read
-#' when needed, for example by [facs_plot()] or [cell_events()], and then
+#' when needed, for example by [plot_cells()] or [get_cells()], and then
 #' cached for the session.
 #'
 #' @param x An object.
@@ -130,12 +130,12 @@ cache_limit <- function() {
 #' Event values read from FCS files are cached for the session so that
 #' repeated plots and analyses don't re-read the files. The cache holds at most
 #' `getOption("tidycyto.cache_mb", 2000)` megabytes; the oldest entries are
-#' dropped first. `clear_event_cache()` empties it, for example after an FCS
+#' dropped first. `clear_cache()` empties it, for example after an FCS
 #' file was replaced on disk with the same modification time.
 #'
 #' @returns `NULL`, invisibly.
 #' @export
-clear_event_cache <- function() {
+clear_cache <- function() {
   the$cache <- list()
   invisible(NULL)
 }

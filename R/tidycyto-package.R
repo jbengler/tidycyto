@@ -3,5 +3,9 @@
 
 ## usethis namespace: start
 #' @importFrom rlang .data %||%
+#' @importFrom tidyplots tidyplot
 ## usethis namespace: end
 NULL
+
+# Computed variable of the density raster, used in after_stat().
+utils::globalVariables("density")

@@ -27,8 +27,8 @@ The goal of tidycyto is to make flow cytometry analysis tidy. It is a sibling
 of [tidyplots](https://github.com/jbengler/tidyplots) and
 [tidymontage](https://github.com/jbengler/tidymontage): FCS files are read into
 a tibble with one row per sample, experimental metadata are added with dplyr,
-and FACS plots are plain ggplot objects on biexponential scales, ready to be
-placed next to tidyplots with
+and FACS plots on biexponential scales are tidyplots, adjusted with the
+tidyplots verbs and ready to be combined with other plots in
 [tidylayouts](https://github.com/jbengler/tidylayouts).
 
 ## Installation
@@ -84,7 +84,7 @@ marker if there is one, otherwise the detector, made syntactic (`FSC-A` becomes
 ```{r channels}
 samples |>
   filter(row_number() == 1) |>
-  channels()
+  get_channels()
 ```
 
 ### Describe the experiment with `mutate()` and joins
@@ -108,7 +108,7 @@ samples |>
 
 ### Pseudocolor plots
 
-`facs_plot()` draws one panel per sample. Events are binned on the display
+`plot_cells()` draws one panel per sample. Events are binned on the display
 scale and coloured by local density, as in FlowJo. Each panel is a single
 raster image, so plots of millions of events stay small and fast, also as PDF.
 
@@ -116,87 +116,110 @@ Fluorescence channels are shown on a logicle (biexponential) scale. Its linear
 region around zero is estimated from the data, so compensated events below
 zero are displayed instead of piling up on the axis.
 
-```{r pseudocolor, fig.width = 4, fig.height = 2.2}
+```{r pseudocolor, fig.width = 5.5, fig.height = 2.6}
 samples |>
   filter(replicate == 1) |>
-  facs_plot(CD4, Foxp3)
+  plot_cells(CD4, Foxp3)
 ```
 
 Scatter and time channels are linear:
 
-```{r scatter, fig.width = 2.2, fig.height = 2.2}
+```{r scatter, fig.width = 2.8, fig.height = 2.6}
 samples |>
   filter(tube_name == "iLN-C01") |>
-  facs_plot(FSC_A, SSC_A)
+  plot_cells(FSC_A, SSC_A)
 ```
 
 ### Histograms
 
-With only `x`, `facs_plot()` draws a histogram scaled to the mode:
+With only `x`, `plot_cells()` draws a histogram scaled to the mode:
 
-```{r histogram, fig.width = 4, fig.height = 2.2}
+```{r histogram, fig.width = 5.5, fig.height = 2.6}
 samples |>
   filter(replicate == 1) |>
-  facs_plot(CD25)
+  plot_cells(CD25)
 ```
 
-### Filter, group and adjust like any ggplot
+### Adjust with tidyplots verbs
 
-Every metadata column is available in the plot data, so `filter()` chooses the
-samples to show and ggplot2 does the rest. Here all samples of each group are
-pooled into one panel:
+`plot_cells()` returns a tidyplot, and `library(tidycyto)` attaches
+tidyplots, so plots are adjusted with the tidyplots verbs: `adjust_size()`,
+`adjust_font()`, `adjust_x_axis_title()`, `split_plot()`, `save_plot()` and
+all the others.
 
-```{r pooled, fig.width = 4, fig.height = 2.2}
-samples |>
-  facs_plot(CD4, Foxp3) +
-  ggplot2::facet_wrap(ggplot2::vars(group))
-```
+The axis transforms carry their own decade breaks and labels, so they survive
+any axis adjustment. `decades()` trims a biexponential axis to the decades that
+hold data, here from -10^3 to 10^5 on the x axis and from -10^2 to 10^5 on the
+y axis. Only the limits change, not the transform, so events (and, later,
+gates) stay where they are:
 
-Transforms can be chosen per axis, as `"logicle"`, `"arcsinh"`, `"linear"` or a
-transform object with fixed parameters. Adding a scale replaces the default
-one:
-
-```{r transforms, fig.width = 4, fig.height = 2.2, message = FALSE}
+```{r decades, fig.width = 5.5, fig.height = 2.6}
 samples |>
   filter(replicate == 1) |>
-  facs_plot(CD4, Foxp3, x_transform = "arcsinh") +
-  scale_y_logicle(w = 1, name = "Foxp3 (w = 1)")
+  plot_cells(CD4, Foxp3) |>
+  adjust_x_axis(limits = decades(3, 5)) |>
+  adjust_y_axis(limits = decades(2, 5))
 ```
 
-### Panel size
+The same trimming is available directly as `plot_cells(x_decades = c(3, 5))`.
 
-Panels have a fixed size in mm (40 × 40 by default), set with `width` and
-`height`, so FACS plots line up with tidyplots in a
-[tidylayouts](https://github.com/jbengler/tidylayouts) figure:
+`split_plot()` arranges panels by any metadata column. Samples sharing a
+panel are pooled, so here every panel shows all events of one group:
+
+```{r split, fig.width = 5.5, fig.height = 2.6}
+samples |>
+  plot_cells(CD4, Foxp3) |>
+  split_plot(by = group)
+```
+
+Transforms are chosen per axis, as `"logicle"`, `"arcsinh"`, `"linear"` or a
+transform object with fixed parameters, in `plot_cells()` or later with
+`adjust_x_axis(transform = )`:
+
+```{r verbs, fig.width = 5.5, fig.height = 2.6}
+samples |>
+  filter(replicate == 1) |>
+  plot_cells(CD4, Foxp3, colors = c("grey85", "grey40", "black")) |>
+  adjust_y_axis(transform = transform_logicle(w = 1)) |>
+  adjust_x_axis_title("CD4 PE-Cy7") |>
+  adjust_y_axis_title("Foxp3 Pacific Blue")
+```
+
+### Size, layouts and saving
+
+Like every tidyplot, FACS plots have a fixed panel size in mm, set with
+`adjust_size()`, so they line up with other tidyplots in a
+[tidylayouts](https://github.com/jbengler/tidylayouts) figure, and
+`save_plot()` saves them at their exact size:
 
 ``` r
 library(tidylayouts)
 
-p1 <- samples |> filter(tube_name == "iLN-C01") |> facs_plot(FSC_A, SSC_A, width = 30, height = 30)
-p2 <- samples |> filter(tube_name == "iLN-C01") |> facs_plot(CD4, Foxp3, width = 30, height = 30)
+p1 <- samples |> filter(tube_name == "iLN-C01") |> plot_cells(FSC_A, SSC_A) |> adjust_size(30, 30)
+p2 <- samples |> filter(tube_name == "iLN-C01") |> plot_cells(CD4, Foxp3) |> adjust_size(30, 30)
 
 new_row(p1, p2)
+
+save_plot(p2, "cd4_foxp3.pdf")
 ```
 
 ## Single-cell data
 
-`cell_events()` reads events into one wide tibble with the sample metadata and
+`get_cells()` reads events into one wide tibble with the sample metadata and
 one column per requested channel, compensated and on the linear scale. Use
 `max_events` to keep it small: events are thinned evenly over the acquisition,
 which is reproducible without a random seed.
 
 ```{r cell-events}
 events <- samples |>
-  cell_events(CD4, Foxp3, CD25, max_events = 5000)
+  get_cells(CD4, Foxp3, CD25, max_events = 5000)
 events
 ```
 
 From here, dplyr summarises and tidyplots plots. Until gating arrives, a
 simple threshold stands in for a gate:
 
-```{r summary, fig.width = 3, fig.height = 2.6, message = FALSE}
-library(tidyplots)
-
+```{r summary, fig.width = 3, fig.height = 2.6}
 events |>
   filter(CD4 > 5000) |>
   summarise(foxp3_pos = 100 * mean(Foxp3 > 700), .by = c(sample, group)) |>

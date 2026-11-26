@@ -8,13 +8,14 @@ Description: The goal of 'tidycyto' is to make flow cytometry analysis tidy.
     FCS files are read into a tibble with one row per sample, while the
     single-cell data stay on disk and are read lazily. Compensated events are
     displayed in publication-ready FACS plots on biexponential (logicle)
-    scales, built with 'ggplot2'.
+    scales, built as 'tidyplots'.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.3
 Depends:
-    R (>= 4.1.0)
+    R (>= 4.1.0),
+    tidyplots (>= 0.4.0.9000)
 Imports:
     cli,
     ggplot2 (>= 4.0.0),

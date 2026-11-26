@@ -29,12 +29,12 @@ A tibble with one row per file and the columns:
 \code{read_fcs()} reads the metadata of flow cytometry standard (FCS) files and
 returns a tibble with one row per sample. The single-cell data stay on disk:
 the \code{events} column holds lazy references that are read when needed, for
-example by \code{\link[=facs_plot]{facs_plot()}} or \code{\link[=cell_events]{cell_events()}}.
+example by \code{\link[=plot_cells]{plot_cells()}} or \code{\link[=get_cells]{get_cells()}}.
 }
 \details{
 Because the result is a tibble, sample metadata are added with dplyr, for
 example by parsing \code{sample} with \code{tidyr::separate_wider_delim()} or joining
-a sample sheet with \code{dplyr::left_join()}. Use \code{\link[=channels]{channels()}} to see the
+a sample sheet with \code{dplyr::left_join()}. Use \code{\link[=get_channels]{get_channels()}} to see the
 channels and markers of each sample.
 
 If a file contains a spillover matrix (keyword \verb{$SPILLOVER}, \code{SPILL} or
@@ -48,7 +48,7 @@ or integer data. Spectral data must be unmixed before export.
 \dontrun{
 samples <- read_fcs("path/to/fcs_files")
 samples
-channels(samples)
+get_channels(samples)
 }
 
 }

@@ -13,9 +13,9 @@ The goal of tidycyto is to make flow cytometry analysis tidy. It is a
 sibling of [tidyplots](https://github.com/jbengler/tidyplots) and
 [tidymontage](https://github.com/jbengler/tidymontage): FCS files are
 read into a tibble with one row per sample, experimental metadata are
-added with dplyr, and FACS plots are plain ggplot objects on
-biexponential scales, ready to be placed next to tidyplots with
-[tidylayouts](https://github.com/jbengler/tidylayouts).
+added with dplyr, and FACS plots on biexponential scales are tidyplots,
+adjusted with the tidyplots verbs and ready to be combined with other
+plots in [tidylayouts](https://github.com/jbengler/tidylayouts).
 
 ## Installation
 
@@ -49,21 +49,21 @@ library(dplyr)
 
 samples <- read_fcs("demo_files", keywords = "TUBE NAME")
 samples
-#> # A tibble: 12 × 8
+#> # A tibble: 12 x 8
 #>    sample                         events n_events n_channels cytometer date       tube_name filepath
 #>    <chr>                        <events>    <int>      <int> <chr>     <date>     <chr>     <chr>   
-#>  1 Exp002-iLN-Foxp3_iLN-C0… 141,722 × 14   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi…
-#>  2 Exp002-iLN-Foxp3_iLN-C0…  86,268 × 14    86268         14 LSRII     2017-11-10 iLN-C02   demo_fi…
-#>  3 Exp002-iLN-Foxp3_iLN-C0…  60,381 × 14    60381         14 LSRII     2017-11-10 iLN-C03   demo_fi…
-#>  4 Exp002-iLN-Foxp3_iLN-C0…  83,091 × 14    83091         14 LSRII     2017-11-10 iLN-C04   demo_fi…
-#>  5 Exp002-iLN-Foxp3_iLN-C0…  78,343 × 14    78343         14 LSRII     2017-11-10 iLN-C05   demo_fi…
-#>  6 Exp002-iLN-Foxp3_iLN-C0…  68,814 × 14    68814         14 LSRII     2017-11-10 iLN-C06   demo_fi…
-#>  7 Exp002-iLN-Foxp3_iLN-M0…  82,548 × 14    82548         14 LSRII     2017-11-10 iLN-M01   demo_fi…
-#>  8 Exp002-iLN-Foxp3_iLN-M0…  91,606 × 14    91606         14 LSRII     2017-11-10 iLN-M02   demo_fi…
-#>  9 Exp002-iLN-Foxp3_iLN-M0…  86,947 × 14    86947         14 LSRII     2017-11-10 iLN-M03   demo_fi…
-#> 10 Exp002-iLN-Foxp3_iLN-M0…  70,610 × 14    70610         14 LSRII     2017-11-10 iLN-M04   demo_fi…
-#> 11 Exp002-iLN-Foxp3_iLN-M0…  70,027 × 14    70027         14 LSRII     2017-11-10 iLN-M05   demo_fi…
-#> 12 Exp002-iLN-Foxp3_iLN-M0…  75,284 × 14    75284         14 LSRII     2017-11-10 iLN-M06   demo_fi…
+#>  1 Exp002-iLN-Foxp3_iLN-C0~ 141,722 x 14   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~
+#>  2 Exp002-iLN-Foxp3_iLN-C0~  86,268 x 14    86268         14 LSRII     2017-11-10 iLN-C02   demo_fi~
+#>  3 Exp002-iLN-Foxp3_iLN-C0~  60,381 x 14    60381         14 LSRII     2017-11-10 iLN-C03   demo_fi~
+#>  4 Exp002-iLN-Foxp3_iLN-C0~  83,091 x 14    83091         14 LSRII     2017-11-10 iLN-C04   demo_fi~
+#>  5 Exp002-iLN-Foxp3_iLN-C0~  78,343 x 14    78343         14 LSRII     2017-11-10 iLN-C05   demo_fi~
+#>  6 Exp002-iLN-Foxp3_iLN-C0~  68,814 x 14    68814         14 LSRII     2017-11-10 iLN-C06   demo_fi~
+#>  7 Exp002-iLN-Foxp3_iLN-M0~  82,548 x 14    82548         14 LSRII     2017-11-10 iLN-M01   demo_fi~
+#>  8 Exp002-iLN-Foxp3_iLN-M0~  91,606 x 14    91606         14 LSRII     2017-11-10 iLN-M02   demo_fi~
+#>  9 Exp002-iLN-Foxp3_iLN-M0~  86,947 x 14    86947         14 LSRII     2017-11-10 iLN-M03   demo_fi~
+#> 10 Exp002-iLN-Foxp3_iLN-M0~  70,610 x 14    70610         14 LSRII     2017-11-10 iLN-M04   demo_fi~
+#> 11 Exp002-iLN-Foxp3_iLN-M0~  70,027 x 14    70027         14 LSRII     2017-11-10 iLN-M05   demo_fi~
+#> 12 Exp002-iLN-Foxp3_iLN-M0~  75,284 x 14    75284         14 LSRII     2017-11-10 iLN-M06   demo_fi~
 ```
 
 ## The data model
@@ -87,8 +87,8 @@ too.
 ``` r
 samples |>
   filter(row_number() == 1) |>
-  channels()
-#> # A tibble: 14 × 8
+  get_channels()
+#> # A tibble: 14 x 8
 #>    sample                       index name  marker detector          type          range compensated
 #>    <chr>                        <int> <chr> <chr>  <chr>             <chr>         <dbl> <lgl>      
 #>  1 Exp002-iLN-Foxp3_iLN-C01_004     1 FSC_A <NA>   FSC-A             scatter      262144 FALSE      
@@ -123,7 +123,7 @@ samples <- samples |>
 
 samples |>
   select(sample, tube_name, group, replicate, n_events)
-#> # A tibble: 12 × 5
+#> # A tibble: 12 x 5
 #>    sample                       tube_name group replicate n_events
 #>    <chr>                        <chr>     <chr>     <int>    <int>
 #>  1 Exp002-iLN-Foxp3_iLN-C01_004 iLN-C01   C             1   141722
@@ -144,7 +144,7 @@ samples |>
 
 ### Pseudocolor plots
 
-`facs_plot()` draws one panel per sample. Events are binned on the
+`plot_cells()` draws one panel per sample. Events are binned on the
 display scale and coloured by local density, as in FlowJo. Each panel is
 a single raster image, so plots of millions of events stay small and
 fast, also as PDF.
@@ -156,7 +156,7 @@ events below zero are displayed instead of piling up on the axis.
 ``` r
 samples |>
   filter(replicate == 1) |>
-  facs_plot(CD4, Foxp3)
+  plot_cells(CD4, Foxp3)
 ```
 
 ![](man/figures/README-pseudocolor-1.png)<!-- -->
@@ -166,100 +166,125 @@ Scatter and time channels are linear:
 ``` r
 samples |>
   filter(tube_name == "iLN-C01") |>
-  facs_plot(FSC_A, SSC_A)
+  plot_cells(FSC_A, SSC_A)
 ```
 
 ![](man/figures/README-scatter-1.png)<!-- -->
 
 ### Histograms
 
-With only `x`, `facs_plot()` draws a histogram scaled to the mode:
+With only `x`, `plot_cells()` draws a histogram scaled to the mode:
 
 ``` r
 samples |>
   filter(replicate == 1) |>
-  facs_plot(CD25)
+  plot_cells(CD25)
 ```
 
 ![](man/figures/README-histogram-1.png)<!-- -->
 
-### Filter, group and adjust like any ggplot
+### Adjust with tidyplots verbs
 
-Every metadata column is available in the plot data, so `filter()`
-chooses the samples to show and ggplot2 does the rest. Here all samples
-of each group are pooled into one panel:
+`plot_cells()` returns a tidyplot, and `library(tidycyto)` attaches
+tidyplots, so plots are adjusted with the tidyplots verbs:
+`adjust_size()`, `adjust_font()`, `adjust_x_axis_title()`,
+`split_plot()`, `save_plot()` and all the others.
 
-``` r
-samples |>
-  facs_plot(CD4, Foxp3) +
-  ggplot2::facet_wrap(ggplot2::vars(group))
-```
-
-![](man/figures/README-pooled-1.png)<!-- -->
-
-Transforms can be chosen per axis, as `"logicle"`, `"arcsinh"`,
-`"linear"` or a transform object with fixed parameters. Adding a scale
-replaces the default one:
+The axis transforms carry their own decade breaks and labels, so they
+survive any axis adjustment. `decades()` trims a biexponential axis to
+the decades that hold data, here from -10^3 to 10^5 on the x axis and
+from -10^2 to 10^5 on the y axis. Only the limits change, not the
+transform, so events (and, later, gates) stay where they are:
 
 ``` r
 samples |>
   filter(replicate == 1) |>
-  facs_plot(CD4, Foxp3, x_transform = "arcsinh") +
-  scale_y_logicle(w = 1, name = "Foxp3 (w = 1)")
+  plot_cells(CD4, Foxp3) |>
+  adjust_x_axis(limits = decades(3, 5)) |>
+  adjust_y_axis(limits = decades(2, 5))
 ```
 
-![](man/figures/README-transforms-1.png)<!-- -->
+![](man/figures/README-decades-1.png)<!-- -->
 
-### Panel size
+The same trimming is available directly as
+`plot_cells(x_decades = c(3, 5))`.
 
-Panels have a fixed size in mm (40 × 40 by default), set with `width`
-and `height`, so FACS plots line up with tidyplots in a
-[tidylayouts](https://github.com/jbengler/tidylayouts) figure:
+`split_plot()` arranges panels by any metadata column. Samples sharing a
+panel are pooled, so here every panel shows all events of one group:
+
+``` r
+samples |>
+  plot_cells(CD4, Foxp3) |>
+  split_plot(by = group)
+```
+
+![](man/figures/README-split-1.png)<!-- -->
+
+Transforms are chosen per axis, as `"logicle"`, `"arcsinh"`, `"linear"`
+or a transform object with fixed parameters, in `plot_cells()` or later
+with `adjust_x_axis(transform = )`:
+
+``` r
+samples |>
+  filter(replicate == 1) |>
+  plot_cells(CD4, Foxp3, colors = c("grey85", "grey40", "black")) |>
+  adjust_y_axis(transform = transform_logicle(w = 1)) |>
+  adjust_x_axis_title("CD4 PE-Cy7") |>
+  adjust_y_axis_title("Foxp3 Pacific Blue")
+```
+
+![](man/figures/README-verbs-1.png)<!-- -->
+
+### Size, layouts and saving
+
+Like every tidyplot, FACS plots have a fixed panel size in mm, set with
+`adjust_size()`, so they line up with other tidyplots in a
+[tidylayouts](https://github.com/jbengler/tidylayouts) figure, and
+`save_plot()` saves them at their exact size:
 
 ``` r
 library(tidylayouts)
 
-p1 <- samples |> filter(tube_name == "iLN-C01") |> facs_plot(FSC_A, SSC_A, width = 30, height = 30)
-p2 <- samples |> filter(tube_name == "iLN-C01") |> facs_plot(CD4, Foxp3, width = 30, height = 30)
+p1 <- samples |> filter(tube_name == "iLN-C01") |> plot_cells(FSC_A, SSC_A) |> adjust_size(30, 30)
+p2 <- samples |> filter(tube_name == "iLN-C01") |> plot_cells(CD4, Foxp3) |> adjust_size(30, 30)
 
 new_row(p1, p2)
+
+save_plot(p2, "cd4_foxp3.pdf")
 ```
 
 ## Single-cell data
 
-`cell_events()` reads events into one wide tibble with the sample
-metadata and one column per requested channel, compensated and on the
-linear scale. Use `max_events` to keep it small: events are thinned
-evenly over the acquisition, which is reproducible without a random
-seed.
+`get_cells()` reads events into one wide tibble with the sample metadata
+and one column per requested channel, compensated and on the linear
+scale. Use `max_events` to keep it small: events are thinned evenly over
+the acquisition, which is reproducible without a random seed.
 
 ``` r
 events <- samples |>
-  cell_events(CD4, Foxp3, CD25, max_events = 5000)
+  get_cells(CD4, Foxp3, CD25, max_events = 5000)
 events
-#> # A tibble: 60,000 × 12
+#> # A tibble: 60,000 x 12
 #>    sample   n_events n_channels cytometer date       tube_name filepath group replicate    CD4 Foxp3
 #>    <chr>       <int>      <int> <chr>     <date>     <chr>     <chr>    <chr>     <int>  <dbl> <dbl>
-#>  1 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 9.85e2  860.
-#>  2 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 5.08e1  386.
-#>  3 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 5.43e2  282.
-#>  4 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 4.91e2  117.
-#>  5 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 1.38e4  450.
-#>  6 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 1.82e4  397.
-#>  7 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 3.92e2  121.
-#>  8 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 1.77e4  330.
-#>  9 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 2.80e2  257.
-#> 10 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 4.84e0  225.
-#> # ℹ 59,990 more rows
-#> # ℹ 1 more variable: CD25 <dbl>
+#>  1 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 9.85e2  860.
+#>  2 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 5.08e1  386.
+#>  3 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 5.43e2  282.
+#>  4 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 4.91e2  117.
+#>  5 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 1.38e4  450.
+#>  6 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 1.82e4  397.
+#>  7 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 3.92e2  121.
+#>  8 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 1.77e4  330.
+#>  9 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 2.80e2  257.
+#> 10 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 4.84e0  225.
+#> # i 59,990 more rows
+#> # i 1 more variable: CD25 <dbl>
 ```
 
 From here, dplyr summarises and tidyplots plots. Until gating arrives, a
 simple threshold stands in for a gate:
 
 ``` r
-library(tidyplots)
-
 events |>
   filter(CD4 > 5000) |>
   summarise(foxp3_pos = 100 * mean(Foxp3 > 700), .by = c(sample, group)) |>

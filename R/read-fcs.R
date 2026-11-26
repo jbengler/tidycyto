@@ -3,11 +3,11 @@
 #' `read_fcs()` reads the metadata of flow cytometry standard (FCS) files and
 #' returns a tibble with one row per sample. The single-cell data stay on disk:
 #' the `events` column holds lazy references that are read when needed, for
-#' example by [facs_plot()] or [cell_events()].
+#' example by [plot_cells()] or [get_cells()].
 #'
 #' Because the result is a tibble, sample metadata are added with dplyr, for
 #' example by parsing `sample` with `tidyr::separate_wider_delim()` or joining
-#' a sample sheet with `dplyr::left_join()`. Use [channels()] to see the
+#' a sample sheet with `dplyr::left_join()`. Use [get_channels()] to see the
 #' channels and markers of each sample.
 #'
 #' If a file contains a spillover matrix (keyword `$SPILLOVER`, `SPILL` or
@@ -35,7 +35,7 @@
 #' \dontrun{
 #' samples <- read_fcs("path/to/fcs_files")
 #' samples
-#' channels(samples)
+#' get_channels(samples)
 #' }
 #'
 #' @export
@@ -138,7 +138,7 @@ check_samples <- function(data, arg = rlang::caller_arg(data), call = rlang::cal
 #' Channels of samples
 #'
 #' Lists the channels of each sample. Channels are addressed by `name` in
-#' tidycyto functions such as [facs_plot()]: the marker (`$PnS`) if there is
+#' tidycyto functions such as [plot_cells()]: the marker (`$PnS`) if there is
 #' one, otherwise the detector (`$PnN`), made syntactic (`FSC-A` becomes
 #' `FSC_A`). Markers and detector names are accepted too.
 #'
@@ -148,10 +148,10 @@ check_samples <- function(data, arg = rlang::caller_arg(data), call = rlang::cal
 #'   `"fluorescence"` or `"time"`), `range` and `compensated`.
 #' @examples
 #' \dontrun{
-#' read_fcs("path/to/fcs_files") |> channels()
+#' read_fcs("path/to/fcs_files") |> get_channels()
 #' }
 #' @export
-channels <- function(data) {
+get_channels <- function(data) {
   data <- check_samples(data)
   recs <- vctrs::vec_data(data$events)
   rows <- lapply(seq_along(recs), function(i) {
@@ -259,7 +259,7 @@ get_spillover <- function(data, sample = 1) {
 #' channel. Values are compensated and on the linear scale.
 #'
 #' @param data A tibble of samples from [read_fcs()].
-#' @param ... Channels to return, as names or strings (see [channels()]). If
+#' @param ... Channels to return, as names or strings (see [get_channels()]). If
 #'   empty, all channels.
 #' @param max_events Maximum number of events per sample. Larger samples are
 #'   thinned to evenly spaced events, which is deterministic and keeps events
@@ -267,10 +267,10 @@ get_spillover <- function(data, sample = 1) {
 #' @returns A tibble.
 #' @examples
 #' \dontrun{
-#' samples |> cell_events(CD4, CD8, max_events = 10000)
+#' samples |> get_cells(CD4, CD8, max_events = 10000)
 #' }
 #' @export
-cell_events <- function(data, ..., max_events = Inf) {
+get_cells <- function(data, ..., max_events = Inf) {
   data <- check_samples(data)
   keys <- vapply(rlang::ensyms(...), rlang::as_string, character(1))
   collect_events(data, keys, max_events)
