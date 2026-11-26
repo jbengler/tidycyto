@@ -19,7 +19,9 @@ Depends:
 Imports:
     cli,
     ggplot2 (>= 4.0.0),
+    grDevices,
     grid,
+    pillar,
     rlang,
     scales,
     stats,
@@ -27,6 +29,7 @@ Imports:
     utils,
     vctrs
 Suggests:
+    dplyr,
     testthat (>= 3.0.0),
     tidylayouts
 Remotes:

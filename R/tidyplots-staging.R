@@ -327,11 +327,16 @@ colors_pseudocolor <- c("#1F1FD1", "#1C8CF0", "#19D3C5", "#6BE33A", "#F0E21C", "
 
 # TIDYPLOTS: move to tidyplots (R/add-density.R) as an exported add_*() verb
 # Pseudocolor layer: events binned on the display scale, occupied bins coloured
-# by smoothed density, drawn as one raster per panel.
-add_density_raster <- function(plot, bins = 256, smooth = 1, colors = colors_pseudocolor) {
+# by smoothed density, drawn as one raster per panel. `weight`: optional name
+# of a column of event weights, e.g. to let every sample count equally.
+add_density_raster <- function(plot, bins = 256, smooth = 1, colors = colors_pseudocolor, weight = NULL) {
+  mapping <- ggplot2::aes(fill = ggplot2::after_stat(density))
+  if (!is.null(weight)) {
+    mapping$weight <- rlang::quo(.data[[!!weight]])
+  }
   layer <- ggplot2::layer(
     stat = StatDensityRaster, geom = "raster", position = "identity",
-    mapping = ggplot2::aes(fill = ggplot2::after_stat(density)),
+    mapping = mapping,
     inherit.aes = TRUE, show.legend = FALSE,
     params = list(bins = bins, smooth = smooth, na.rm = TRUE)
   )
@@ -342,12 +347,24 @@ add_density_raster <- function(plot, bins = 256, smooth = 1, colors = colors_pse
 
 # TIDYPLOTS: move to tidyplots (R/add-density.R) as an exported add_*() verb
 # Histogram scaled to the mode (% of max), binned on the display scale.
-add_mode_histogram <- function(plot, bins = 256, smooth = 1) {
+# `weight`: optional name of a column of event weights. `colored = TRUE`
+# keeps the plot's colour mapping: one curve per colour, each scaled to its
+# own mode, as outlined overlays with a light fill.
+add_mode_histogram <- function(plot, bins = 256, smooth = 1, weight = NULL, colored = FALSE) {
+  mapping <- if (colored) ggplot2::aes() else ggplot2::aes(colour = NULL, fill = NULL)
+  if (!is.null(weight)) {
+    mapping$weight <- rlang::quo(.data[[!!weight]])
+  }
+  style <- if (colored) {
+    list(alpha = 0.15, linewidth = 0.4)
+  } else {
+    list(fill = "grey80", colour = "black", linewidth = 0.25)
+  }
   plot + ggplot2::layer(
     stat = StatModeHistogram, geom = "area", position = "identity",
-    mapping = ggplot2::aes(colour = NULL, fill = NULL),
-    inherit.aes = TRUE, show.legend = FALSE,
-    params = list(bins = bins, smooth = smooth, na.rm = TRUE, fill = "grey80", colour = "black", linewidth = 0.25)
+    mapping = mapping,
+    inherit.aes = TRUE, show.legend = if (colored) NA else FALSE,
+    params = c(list(bins = bins, smooth = smooth, na.rm = TRUE), style)
   )
 }
 
@@ -364,6 +381,17 @@ binning_range <- function(scale) {
     return(tr$transform(lim))
   }
   scale$dimension()
+}
+
+# Sum of weights per bin; `index` in 1..n.
+weighted_tabulate <- function(index, weight, n) {
+  out <- numeric(n)
+  if (length(index) == 0) {
+    return(out)
+  }
+  sums <- rowsum(weight, index, reorder = FALSE)
+  out[as.integer(rownames(sums))] <- sums[, 1]
+  out
 }
 
 bin_index <- function(v, range, bins) {
@@ -384,15 +412,22 @@ smoothing_kernel <- function(bins, sd) {
 # TIDYPLOTS: move to tidyplots (R/add-density.R)
 StatDensityRaster <- ggplot2::ggproto("StatDensityRaster", ggplot2::Stat,
   required_aes = c("x", "y"),
+  default_aes = ggplot2::aes(weight = 1),
+  dropped_aes = "weight",
   compute_group = function(data, scales, bins = 256, smooth = 1) {
     xr <- binning_range(scales$x)
     yr <- binning_range(scales$y)
     ok <- is.finite(data$x) & is.finite(data$y)
     ix <- bin_index(data$x[ok], xr, bins)
     iy <- bin_index(data$y[ok], yr, bins)
-    counts <- matrix(tabulate(ix + (iy - 1L) * bins, bins * bins), bins, bins)
+    cell <- ix + (iy - 1L) * bins
+    counts <- matrix(tabulate(cell, bins * bins), bins, bins)
+    w <- if (is.null(data$weight)) rep(1, sum(ok)) else data$weight[ok]
+    weighted <- matrix(weighted_tabulate(cell, w, bins * bins), bins, bins)
+    # Weights only matter relative to each other: rescale to events.
+    if (sum(weighted) > 0) weighted <- weighted * sum(counts) / sum(weighted)
     k <- smoothing_kernel(bins, smooth)
-    dens <- k %*% counts %*% t(k)
+    dens <- k %*% weighted %*% t(k)
     dens <- log1p(dens) / log1p(max(dens, 1e-12))
     dens[counts == 0] <- NA
     dx <- diff(xr) / bins
@@ -409,17 +444,22 @@ StatDensityRaster <- ggplot2::ggproto("StatDensityRaster", ggplot2::Stat,
 # TIDYPLOTS: move to tidyplots (R/add-density.R)
 StatModeHistogram <- ggplot2::ggproto("StatModeHistogram", ggplot2::Stat,
   required_aes = "x",
+  default_aes = ggplot2::aes(weight = 1),
+  dropped_aes = "weight",
   compute_group = function(data, scales, bins = 256, smooth = 1) {
     xr <- binning_range(scales$x)
-    x <- data$x[is.finite(data$x)]
-    counts <- tabulate(bin_index(x, xr, bins), bins)
+    ok <- is.finite(data$x)
+    index <- bin_index(data$x[ok], xr, bins)
+    counts <- tabulate(index, bins)
+    w <- if (is.null(data$weight)) rep(1, sum(ok)) else data$weight[ok]
+    heights <- weighted_tabulate(index, w, bins)
     if (smooth > 0) {
-      counts <- as.vector(smoothing_kernel(bins, smooth) %*% counts)
+      heights <- as.vector(smoothing_kernel(bins, smooth) %*% heights)
     }
     dx <- diff(xr) / bins
     data.frame(
       x = xr[1] + (seq_len(bins) - 0.5) * dx,
-      y = 100 * counts / max(counts, 1e-12),
+      y = 100 * heights / max(heights, 1e-12),
       count = counts
     )
   }

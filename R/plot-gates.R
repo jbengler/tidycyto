@@ -182,17 +182,18 @@ gate_label_positions <- function(gating, drawn, x_tr, y_tr, x_limits, y_limits) 
         sy <- tmp
       }
       return(data.frame(
-        gate = row$gate, x = sx * Inf, y = sy * Inf,
-        hjust = if (sx > 0) 1.15 else -0.15, vjust = if (sy > 0) 1.6 else -0.6
+        gate = row$gate, type = row$type, x = sx * Inf, y = sy * Inf,
+        hjust = if (sx > 0) 1.05 else -0.05, vjust = if (sy > 0) 1.3 else -0.3
       ))
     }
     shape <- gate_outline(row, v, x_limits, y_limits, id = row$gate)
     if (row$type == "interval") {
       x <- x_tr$inverse(mean(x_tr$transform(range(shape$.gx))))
-      return(data.frame(gate = row$gate, x = x, y = 114, hjust = 0.5, vjust = 0))
+      return(data.frame(gate = row$gate, type = row$type, x = x, y = 114, hjust = 0.5, vjust = 0))
     }
     data.frame(
       gate = row$gate,
+      type = row$type,
       x = x_tr$inverse(mean(x_tr$transform(shape$.gx))),
       y = y_tr$inverse(mean(y_tr$transform(shape$.gy))),
       hjust = 0.5, vjust = 0.5
@@ -201,7 +202,8 @@ gate_label_positions <- function(gating, drawn, x_tr, y_tr, x_limits, y_limits) 
   vctrs::vec_rbind(!!!rows)
 }
 
-add_gate_layers <- function(plot, data, gating, drawn, x_tr, y_tr, x_limits, y_limits, labels) {
+add_gate_layers <- function(plot, data, gating, drawn, x_tr, y_tr, x_limits, y_limits, labels,
+                            gate_names = TRUE) {
   if (nrow(drawn) == 0) {
     return(plot)
   }
@@ -217,30 +219,48 @@ add_gate_layers <- function(plot, data, gating, drawn, x_tr, y_tr, x_limits, y_l
   pos <- gate_label_positions(gating, drawn, x_tr, y_tr, x_limits, y_limits)
   for (k in seq_len(nrow(pos))) {
     plot <- plot + ggplot2::layer(
-      stat = StatGateFraction, geom = "text", position = "identity",
-      mapping = ggplot2::aes(member = .data[[member_column(pos$gate[k])]]),
+      stat = StatGateFraction, geom = "label", position = "identity",
+      mapping = ggplot2::aes(member = .data[[member_column(pos$gate[k])]], weight = .data$.weight),
       inherit.aes = FALSE, show.legend = FALSE,
       params = list(
         label_x = pos$x[k], label_y = pos$y[k], hjust = pos$hjust[k], vjust = pos$vjust[k],
-        colour = "black", size = 7 / ggplot2::.pt, na.rm = TRUE
+        name = if (isTRUE(gate_names)) pos$gate[k] else NULL,
+        # Interval brackets have room for one line; elsewhere the name goes on
+        # top, which is half as wide.
+        sep = if (pos$type[k] == "interval") " " else "\n",
+        colour = "black", size = 7 / ggplot2::.pt, lineheight = 0.9, na.rm = TRUE,
+        # Semi-transparent white box, so labels stay readable on the density.
+        fill = grDevices::adjustcolor("white", alpha.f = 0.7),
+        border.colour = NA, label.r = grid::unit(0, "pt"),
+        label.padding = grid::unit(1, "pt")
       )
     )
   }
   plot
 }
 
-# Percentage of the panel's events inside a gate, as a text label.
+# Percentage of the panel's events inside a gate, as a text label. With
+# per-sample weights of 1 / events, this is the mean of the samples'
+# percentages.
 StatGateFraction <- ggplot2::ggproto("StatGateFraction", ggplot2::Stat,
   required_aes = "member",
-  compute_panel = function(data, scales, label_x, label_y, hjust = 0.5, vjust = 0.5) {
-    value <- if (nrow(data) == 0) 0 else 100 * mean(data$member)
+  default_aes = ggplot2::aes(weight = 1),
+  dropped_aes = "weight",
+  compute_panel = function(data, scales, label_x, label_y, hjust = 0.5, vjust = 0.5, name = NULL,
+                           sep = "\n") {
+    w <- if (is.null(data$weight)) rep(1, nrow(data)) else data$weight
+    value <- if (nrow(data) == 0 || sum(w) == 0) 0 else 100 * sum(w * data$member) / sum(w)
+    label <- format_percent(value)
+    if (!is.null(name)) {
+      label <- paste0(name, sep, label)
+    }
     to_panel <- function(v, scale) {
       if (is.null(scale) || !is.finite(v)) v else scale$get_transformation()$transform(v)
     }
     data.frame(
       x = to_panel(label_x, scales$x),
       y = to_panel(label_y, scales$y),
-      label = format_percent(value),
+      label = label,
       hjust = hjust,
       vjust = vjust
     )

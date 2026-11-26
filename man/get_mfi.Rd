@@ -4,12 +4,16 @@
 \alias{get_mfi}
 \title{Get median fluorescence intensities}
 \usage{
-get_mfi(data, gating, ..., populations = NULL, statistic = c("median", "mean"))
+get_mfi(
+  data,
+  ...,
+  populations = NULL,
+  statistic = c("median", "mean"),
+  gating = NULL
+)
 }
 \arguments{
 \item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}.}
-
-\item{gating}{A gating from \code{\link[=new_gating]{new_gating()}}.}
 
 \item{...}{Markers (channels) to summarise, as names or strings (see
 \code{\link[=get_channels]{get_channels()}}).}
@@ -19,6 +23,9 @@ such as \code{"Cells > Live > CD3+"}. \code{NULL} returns all cell types of the
 gating.}
 
 \item{statistic}{\code{"median"} (the usual MFI) or \code{"mean"}.}
+
+\item{gating}{A gating from \code{\link[=new_gating]{new_gating()}}. \code{NULL} uses the gating attached
+to \code{data} with \code{\link[=set_gating]{set_gating()}}.}
 }
 \value{
 A tibble with the sample metadata and the columns \code{population},
@@ -32,6 +39,6 @@ Values are compensated and on the linear scale.
 }
 \examples{
 \dontrun{
-get_mfi(samples, gating, CD25, Ctla4, populations = c("Tregs", "Tconv"))
+get_mfi(samples, CD25, Ctla4, populations = c("Tregs", "Tconv"))
 }
 }

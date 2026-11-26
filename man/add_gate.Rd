@@ -6,14 +6,16 @@
 \alias{remove_gate}
 \title{Add, adjust and remove gates}
 \usage{
-add_gate(gating, name, gate)
+add_gate(x, name = NULL, gate)
 
-adjust_gate(gating, name, gate, sample = NULL)
+adjust_gate(x, name, gate, sample = NULL)
 
-remove_gate(gating, name)
+remove_gate(x, name)
 }
 \arguments{
-\item{gating}{A gating from \code{\link[=new_gating]{new_gating()}}.}
+\item{x}{A gating from \code{\link[=new_gating]{new_gating()}}, or a tibble of samples: then the
+gating attached with \code{\link[=set_gating]{set_gating()}} is updated (a new one is started from
+the samples if none is attached), and the samples are returned.}
 
 \item{name}{Gate name. For quadrant gates, \code{NULL} (names from
 \code{\link[=gate_quadrant]{gate_quadrant()}}) or four names. For \code{adjust_gate()} on a quadrant gate,
@@ -27,7 +29,8 @@ the same type and channels.}
 \code{\link[=read_fcs]{read_fcs()}}) to adjust the gate for. \code{NULL} changes the default shape.}
 }
 \value{
-The updated gating.
+The updated gating, or the samples with the updated gating
+attached.
 }
 \description{
 \itemize{

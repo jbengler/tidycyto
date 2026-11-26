@@ -5,12 +5,14 @@
 \alias{remove_population}
 \title{Add and remove cell types}
 \usage{
-add_population(gating, name, path)
+add_population(x, name, path)
 
-remove_population(gating, name)
+remove_population(x, name)
 }
 \arguments{
-\item{gating}{A gating from \code{\link[=new_gating]{new_gating()}}.}
+\item{x}{A gating from \code{\link[=new_gating]{new_gating()}}, or a tibble of samples: then the
+gating attached with \code{\link[=set_gating]{set_gating()}} is updated (a new one is started from
+the samples if none is attached), and the samples are returned.}
 
 \item{name}{Name of the cell type, for example \code{"Tregs"}.}
 
@@ -18,7 +20,8 @@ remove_population(gating, name)
 a character vector of gate names.}
 }
 \value{
-The updated gating.
+The updated gating, or the samples with the updated gating
+attached.
 }
 \description{
 A cell type is a path through gates, read from left to right: each gate is

@@ -6,29 +6,35 @@
 \usage{
 plot_gating_scheme(
   data,
-  gating,
   population = NULL,
-  sample = NULL,
-  width = 30,
-  height = 30,
+  rows = NULL,
+  steps = NULL,
+  gating = NULL,
+  width = 40,
+  height = 40,
   ...
 )
 }
 \arguments{
 \item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}.}
 
-\item{gating}{A gating from \code{\link[=new_gating]{new_gating()}}.}
-
 \item{population}{\code{NULL} for the whole tree, or a cell type or path (see
 \code{\link[=get_frequencies]{get_frequencies()}}) for one path.}
 
-\item{sample}{The sample to show: a value of \code{data$sample} or a row
-number. Defaults to the first sample.}
+\item{rows}{A column of \code{data} to split rows by, such as \code{condition} or
+\code{sample}. With \code{rows}, the tree is laid out as one row of columns.}
 
-\item{width, height}{Panel size in mm.}
+\item{steps}{Gate names: show only the panels with these gates, for example
+to leave out scatter and live/dead gates.}
 
-\item{...}{Passed on to \code{\link[=plot_cells]{plot_cells()}}, for example \code{max_events} or
-\code{colors}.}
+\item{gating}{A gating from \code{\link[=new_gating]{new_gating()}}. \code{NULL} uses the gating attached
+to \code{data} with \code{\link[=set_gating]{set_gating()}}.}
+
+\item{width, height}{Panel size in mm. Below about 40 mm, gate names of
+quadrant gates may not fit; pass \code{gate_names = FALSE} then.}
+
+\item{...}{Passed on to \code{\link[=plot_cells]{plot_cells()}}, for example \code{gate_names},
+\code{max_events} or \code{colors}.}
 }
 \value{
 A tidylayouts layout: print it to view it, save it with
@@ -36,25 +42,35 @@ A tidylayouts layout: print it to view it, save it with
 the tidylayouts package.
 }
 \description{
-Draws the gating scheme of one sample as a figure, for the methods section
-or the supplement. Every panel shows a population with the gates that
+Draws the gating scheme as a figure, for the methods section or to compare
+samples and conditions. Every panel shows a population with the gates that
 follow it, labelled with their percentages; the panel title names the
-population shown.
+population shown. All samples in \code{data} are pooled, each counting equally
+(see \code{\link[=plot_cells]{plot_cells()}}); filter \code{data} to show one sample.
 }
 \details{
 \itemize{
 \item With \code{population = NULL}, the whole gating tree: one row per level of the
 tree, so every cell type of the gating can be traced back to all events.
-\item With a population, only its path: one row of panels from all events to
+\item With a population, only its path: one panel per step, from all events to
 this population, showing only the gates on the path.
 }
+
+With \code{rows}, every panel becomes a column split into rows by a metadata
+column, for example one row per condition or per sample. All panels of a
+column share the same axes, so rows can be compared directly.
 
 Gates that share a parent population and channels, such as the four
 quadrants of a quadrant gate, are drawn in one panel.
 }
 \examples{
 \dontrun{
-plot_gating_scheme(samples, gating)
-plot_gating_scheme(samples, gating, population = "Tregs", sample = "donor_3")
+plot_gating_scheme(samples)
+plot_gating_scheme(samples, population = "Tregs", rows = condition)
+plot_gating_scheme(samples, population = "Tregs",
+                   steps = c("CD3+", "CD4+Foxp3+"), rows = sample)
+samples |>
+  dplyr::filter(sample == "donor_3") |>
+  plot_gating_scheme()
 }
 }

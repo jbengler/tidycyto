@@ -23,7 +23,8 @@
 #'   example `c("TUBE NAME", "EXPERIMENT NAME")`. Matched case-insensitively;
 #'   column names are made syntactic (`TUBE NAME` becomes `tube_name`).
 #'
-#' @returns A tibble with one row per file and the columns:
+#' @returns A cytometry tibble (see [set_gating()]) with one row per file and
+#'   the columns:
 #'   * `sample`: file name without extension.
 #'   * `events`: the single-cell data, a lazy events vector (see [is_events()]).
 #'   * `n_events`, `n_channels`: number of events and channels.
@@ -45,7 +46,7 @@ read_fcs <- function(paths, keywords = NULL) {
     cli::cli_abort("{.arg keywords} must be a character vector or {.code NULL}.")
   }
   rows <- lapply(paths, read_fcs_one, keywords = keywords)
-  vctrs::vec_rbind(!!!rows)
+  new_cyto_tbl(vctrs::vec_rbind(!!!rows))
 }
 
 read_fcs_one <- function(path, keywords, call = rlang::caller_env()) {
@@ -261,8 +262,10 @@ get_spillover <- function(data, sample = 1) {
 #' @param data A tibble of samples from [read_fcs()].
 #' @param ... Channels to return, as names or strings (see [get_channels()]). If
 #'   empty, all channels.
-#' @param gating,population Return only the events of `population`: a cell
-#'   type or a path of gates (see [get_frequencies()]) of `gating`.
+#' @param population Return only the events of `population`: a cell type or a
+#'   path of gates (see [get_frequencies()]).
+#' @param gating A gating from [new_gating()]. `NULL` uses the gating attached
+#'   to `data` with [set_gating()].
 #' @param max_events Maximum number of events per sample (within `population`,
 #'   if given). Larger samples are thinned to evenly spaced events, which is
 #'   deterministic and keeps events from the whole acquisition.
@@ -273,9 +276,12 @@ get_spillover <- function(data, sample = 1) {
 #' samples |> get_cells(CD25, Ctla4, gating = gating, population = "Tregs")
 #' }
 #' @export
-get_cells <- function(data, ..., gating = NULL, population = NULL, max_events = Inf) {
+get_cells <- function(data, ..., population = NULL, max_events = Inf, gating = NULL) {
   data <- check_samples(data)
   keys <- vapply(rlang::ensyms(...), rlang::as_string, character(1))
+  if (!is.null(population)) {
+    gating <- resolve_gating(data, gating)
+  }
   masks <- population_masks(data, gating, population)
   collect_events(data, keys, max_events, masks = masks)
 }
@@ -288,8 +294,9 @@ population_masks <- function(data, gating, population, call = rlang::caller_env(
   if (is.null(gating)) {
     cli::cli_abort("{.arg population} needs a {.arg gating}.", call = call)
   }
-  gating <- check_gating(gating, call = call)
+  gating <- check_gating_arg(gating, call = call)
   p <- resolve_population(gating, population, call = call)
+  check_gate_channels(data, gating, p$steps$gate, call = call)
   samples <- sample_names(data)
   lapply(seq_along(vctrs::vec_data(data$events)), function(i) {
     path_mask(vctrs::vec_data(data$events)[[i]], samples[i], gating, p$steps, call = call)
@@ -301,8 +308,10 @@ population_masks <- function(data, gating, population, call = rlang::caller_env(
 # the same marker line up.
 # `extra`: optional function(i) returning a named list of full-length vectors
 # for sample i, added as columns (used for gate membership in plots).
+# `weights`: add a `.weight` column of 1 / (events of the sample), so every
+# sample counts equally when samples are pooled.
 collect_events <- function(data, keys, max_events = Inf, masks = NULL, extra = NULL,
-                           call = rlang::caller_env()) {
+                           weights = FALSE, call = rlang::caller_env()) {
   recs <- vctrs::vec_data(data$events)
   if (length(keys) == 0) {
     keys <- recs[[1]]$channels$name
@@ -318,6 +327,9 @@ collect_events <- function(data, keys, max_events = Inf, masks = NULL, extra = N
     colnames(values) <- names_out
     out <- meta[rep(i, length(rows)), , drop = FALSE]
     more <- if (is.null(extra)) list() else lapply(extra(i), function(v) v[rows])
+    if (weights) {
+      more$.weight <- rep(1 / max(length(rows), 1), length(rows))
+    }
     tibble::as_tibble(c(out, as.data.frame(values), more))
   })
   vctrs::vec_rbind(!!!parts)

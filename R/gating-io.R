@@ -9,10 +9,11 @@
 #' different folder. A gating is also an ordinary R object, so [saveRDS()]
 #' works as well.
 #'
-#' @param gating A gating from [new_gating()].
+#' @param x A gating from [new_gating()], or a tibble of samples with an
+#'   attached gating (see [set_gating()]).
 #' @param dir Folder to write to or read from. `write_gating()` creates it if
 #'   needed and overwrites existing gating files in it.
-#' @returns `write_gating()` returns `gating`, invisibly. `read_gating()`
+#' @returns `write_gating()` returns `x`, invisibly. `read_gating()`
 #'   returns a gating.
 #' @examples
 #' g <- new_gating() |>
@@ -22,8 +23,8 @@
 #' write_gating(g, dir)
 #' identical(read_gating(dir), g)
 #' @export
-write_gating <- function(gating, dir) {
-  gating <- check_gating(gating)
+write_gating <- function(x, dir) {
+  gating <- if (is_gating(x)) x else resolve_gating(check_samples(x), NULL)
   if (!is.character(dir) || length(dir) != 1 || is.na(dir)) {
     cli::cli_abort("{.arg dir} must be a single folder path.")
   }
@@ -31,7 +32,7 @@ write_gating <- function(gating, dir) {
   for (table in gating_tables) {
     write_table(gating[[table]], file.path(dir, paste0(table, ".csv")))
   }
-  invisible(gating)
+  invisible(x)
 }
 
 #' @rdname write_gating

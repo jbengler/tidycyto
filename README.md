@@ -48,7 +48,8 @@ library(dplyr)
 
 samples <- read_fcs("demo_files", keywords = "TUBE NAME")
 samples
-#> # A tibble: 12 x 8
+#> # A cytometry tibble: 12 x 8
+#> # Gating:             none (attach one with `set_gating()`)
 #>    sample                         events n_events n_channels cytometer date       tube_name filepath
 #>    <chr>                        <events>    <int>      <int> <chr>     <date>     <chr>     <chr>   
 #>  1 Exp002-iLN-Foxp3_iLN-C0~ 141,722 x 14   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~
@@ -143,10 +144,12 @@ samples |>
 
 ### Pseudocolor plots
 
-`plot_cells()` draws one panel per sample. Events are binned on the
-display scale and coloured by local density, as in FlowJo. Each panel is
-a single raster image, so plots of millions of events stay small and
-fast, also as PDF.
+`plot_cells()` pools all samples into one panel. Every sample counts
+equally: each event is weighted by 1 / (events of its sample), so a big
+file doesn’t dominate the picture. Events are binned on the display
+scale and coloured by local density, as in FlowJo. Each panel is a
+single raster image, so plots of millions of events stay small and fast,
+also as PDF.
 
 Fluorescence channels are shown on a logicle (biexponential) scale. Its
 linear region around zero is estimated from the data, so compensated
@@ -154,11 +157,22 @@ events below zero are displayed instead of piling up on the axis.
 
 ``` r
 samples |>
-  filter(replicate == 1) |>
   plot_cells(CD4, Foxp3)
 ```
 
 ![](man/figures/README-pseudocolor-1.png)<!-- -->
+
+`split_plot()` from tidyplots splits by any metadata column, for example
+one panel per sample:
+
+``` r
+samples |>
+  filter(replicate == 1) |>
+  plot_cells(CD4, Foxp3) |>
+  split_plot(by = sample)
+```
+
+![](man/figures/README-pseudocolor-split-1.png)<!-- -->
 
 Scatter and time channels are linear:
 
@@ -176,7 +190,6 @@ With only `x`, `plot_cells()` draws a histogram scaled to the mode:
 
 ``` r
 samples |>
-  filter(replicate == 1) |>
   plot_cells(CD25)
 ```
 
@@ -187,7 +200,9 @@ samples |>
 `plot_cells()` returns a tidyplot, and `library(tidycyto)` attaches
 tidyplots, so plots are adjusted with the tidyplots verbs:
 `adjust_size()`, `adjust_font()`, `adjust_x_axis_title()`,
-`split_plot()`, `save_plot()` and all the others.
+`split_plot()`, `save_plot()` and all the others. FACS plots use
+`theme_cyto()`, a tidyplots theme with a box around each panel as in
+FlowJo; `theme_tidyplot()` switches to open axes.
 
 The axis transforms carry their own decade breaks and labels, so they
 survive any axis adjustment. `decades()` trims a biexponential axis to
@@ -197,7 +212,6 @@ transform, so events (and, later, gates) stay where they are:
 
 ``` r
 samples |>
-  filter(replicate == 1) |>
   plot_cells(CD4, Foxp3) |>
   adjust_x_axis(limits = decades(3, 5)) |>
   adjust_y_axis(limits = decades(2, 5))
@@ -208,8 +222,8 @@ samples |>
 The same trimming is available directly as
 `plot_cells(x_decades = c(3, 5))`.
 
-`split_plot()` arranges panels by any metadata column. Samples sharing a
-panel are pooled, so here every panel shows all events of one group:
+Samples sharing a panel are pooled, each counting equally, so here every
+panel shows one group:
 
 ``` r
 samples |>
@@ -225,7 +239,6 @@ with `adjust_x_axis(transform = )`:
 
 ``` r
 samples |>
-  filter(replicate == 1) |>
   plot_cells(CD4, Foxp3, colors = c("grey85", "grey40", "black")) |>
   adjust_y_axis(transform = transform_logicle(w = 1)) |>
   adjust_x_axis_title("CD4 PE-Cy7") |>
@@ -254,18 +267,22 @@ save_plot(p2, "cd4_foxp3.pdf")
 
 ## Gating
 
-### A gating is separate from the data
+### Gates and cell types
 
 A gating holds all gates and all cell types of an analysis. It contains
-no event data, so the same gating is applied to any set of samples, and
-alternative gatings can be kept side by side and swapped.
+no event data, so the same gating can be applied to any set of samples,
+and alternative gatings can be kept side by side and swapped.
 
 Gates are geometry: a polygon, rectangle, interval or quadrant on one or
 two channels, in linear data units. Cell types are paths through gates,
 read from left to right; `!` negates a gate.
 
+Gating verbs work directly on the samples: they update the gating
+attached to them, and start one, with a transform per channel estimated
+from all samples, if none is attached yet.
+
 ``` r
-gating <- new_gating(samples) |>
+samples <- samples |>
   add_gate("Cells", gate_polygon(FSC_A, SSC_A, data.frame(
     x = c(6e4, 2.5e5, 2.5e5, 9e4, 6e4),
     y = c(1e4, 1e4, 9e4, 9e4, 5e4)
@@ -274,8 +291,33 @@ gating <- new_gating(samples) |>
   add_gate(gate = gate_quadrant(CD4, Foxp3, center = c(6000, 700))) |>
   add_population("Tregs", "Cells > Live > CD4+Foxp3+") |>
   add_population("Tconv", "Cells > Live > CD4+Foxp3-")
+#> i No gating attached; starting a new one with channel transforms from the samples.
 
-gating
+samples
+#> # A cytometry tibble: 12 x 10
+#> # Gating:             6 gates, 2 cell types (Tregs, Tconv)
+#>    sample         events n_events n_channels cytometer date       tube_name filepath group replicate
+#>    <chr>        <events>    <int>      <int> <chr>     <date>     <chr>     <chr>    <chr>     <int>
+#>  1 Exp002-~ 141,722 x 14   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1
+#>  2 Exp002-~  86,268 x 14    86268         14 LSRII     2017-11-10 iLN-C02   demo_fi~ C             2
+#>  3 Exp002-~  60,381 x 14    60381         14 LSRII     2017-11-10 iLN-C03   demo_fi~ C             3
+#>  4 Exp002-~  83,091 x 14    83091         14 LSRII     2017-11-10 iLN-C04   demo_fi~ C             4
+#>  5 Exp002-~  78,343 x 14    78343         14 LSRII     2017-11-10 iLN-C05   demo_fi~ C             5
+#>  6 Exp002-~  68,814 x 14    68814         14 LSRII     2017-11-10 iLN-C06   demo_fi~ C             6
+#>  7 Exp002-~  82,548 x 14    82548         14 LSRII     2017-11-10 iLN-M01   demo_fi~ M             1
+#>  8 Exp002-~  91,606 x 14    91606         14 LSRII     2017-11-10 iLN-M02   demo_fi~ M             2
+#>  9 Exp002-~  86,947 x 14    86947         14 LSRII     2017-11-10 iLN-M03   demo_fi~ M             3
+#> 10 Exp002-~  70,610 x 14    70610         14 LSRII     2017-11-10 iLN-M04   demo_fi~ M             4
+#> 11 Exp002-~  70,027 x 14    70027         14 LSRII     2017-11-10 iLN-M05   demo_fi~ M             5
+#> 12 Exp002-~  75,284 x 14    75284         14 LSRII     2017-11-10 iLN-M06   demo_fi~ M             6
+```
+
+The gating stays attached through dplyr verbs such as `filter()`,
+`mutate()` and joins, and the header shows it. `get_gating()` returns
+it:
+
+``` r
+get_gating(samples)
 #> <gating> 6 gates, 2 cell types, 14 channels
 #> 
 #> All events
@@ -293,17 +335,31 @@ gating
 #>   CD4+Foxp3-  quadrant  CD4 x Foxp3
 ```
 
-`new_gating(samples)` fixes one transform per channel for the whole
-experiment, estimated from all samples, so every plot of a channel has
-the same axis. A gating is a list of four plain tibbles (`gates`,
-`vertices`, `populations`, `channels`), saved as CSV files with
-`write_gating()` and read back with `read_gating()`.
-`adjust_gate(sample = )` nudges a gate for single samples.
+The fixed channel transforms make every plot of a channel use the same
+axis. A gating is a list of four plain tibbles (`gates`, `vertices`,
+`populations`, `channels`), saved as CSV files with `write_gating()` and
+read back with `read_gating()`. `adjust_gate(sample = )` nudges a gate
+for single samples.
+
+### Alternative gatings
+
+A gating can also be built on its own with `new_gating()` and its verbs,
+then attached with `set_gating()`. To compare alternative analyses, swap
+the attached gating with `set_gating()`, or pass `gating =` to a single
+call:
+
+``` r
+gating_v2 <- get_gating(samples) |>
+  adjust_gate("Live", gate_interval(dead, max = 2000))
+
+get_frequencies(samples, gating = gating_v2)
+samples_v2 <- set_gating(samples, gating_v2)
+```
 
 ### Frequencies and MFIs
 
 ``` r
-freq <- get_frequencies(samples, gating, of = "Cells > Live")
+freq <- get_frequencies(samples, of = "Cells > Live")
 freq |>
   select(sample, group, population, count, percent_of_parent, percent_of_reference)
 #> # A tibble: 24 x 6
@@ -335,7 +391,7 @@ freq |>
 ![](man/figures/README-frequencies-plot-1.png)<!-- -->
 
 ``` r
-get_mfi(samples, gating, CD25, Ctla4, populations = c("Tregs", "Tconv")) |>
+get_mfi(samples, CD25, Ctla4, populations = c("Tregs", "Tconv")) |>
   select(sample, population, marker, value, count)
 #> # A tibble: 48 x 5
 #>    sample                       population marker value count
@@ -353,38 +409,93 @@ get_mfi(samples, gating, CD25, Ctla4, populations = c("Tregs", "Tconv")) |>
 #> # i 38 more rows
 ```
 
-`get_cells(..., gating = gating, population = "Tregs")` returns the
-single events of a population.
+`get_cells(samples, CD25, population = "Tregs")` returns the single
+events of a population.
 
 ### Gates in plots
 
-With a gating, `plot_cells()` draws the gates that follow the plotted
-population and use the plotted channels, labelled with the percentage of
-the plotted events inside them. Labels follow the panels, so after
-`split_plot(by = group)` they show the pooled percentage of each group:
+With a gating attached, `plot_cells()` draws the gates that follow the
+plotted population and use the plotted channels, labelled with the
+percentage of the plotted events inside them. Labels follow the panels,
+so after `split_plot(by = group)` they show the mean percentage of each
+group’s samples, the same as averaging `get_frequencies()` per group:
 
 ``` r
 samples |>
-  plot_cells(CD4, Foxp3, gating = gating, population = "Cells > Live") |>
+  plot_cells(CD4, Foxp3, population = "Cells > Live") |>
   split_plot(by = group)
 ```
 
 ![](man/figures/README-gates-1.png)<!-- -->
 
-`gates = FALSE` hides the gates, `gates = "CD4+Foxp3+"` shows only some,
-and `labels = FALSE` hides the percentages.
+Labels show the gate name above the percentage, on a semi-transparent
+white box so they stay readable on the density. `gate_names = FALSE`
+shows only the percentage, `labels = FALSE` hides labels,
+`gates = FALSE` hides the gates, and `gates = "CD4+Foxp3+"` shows only
+some.
+
+### Histogram overlays
+
+With `color`, histograms show one curve per group, each scaled to its
+own mode and pooling its samples equally. `population` accepts several
+cell types, stacked with a `population` column, so cell types can be
+compared on one channel:
+
+``` r
+plot_cells(samples, CD25, population = c("Tregs", "Tconv"),
+           color = population)
+```
+
+![](man/figures/README-overlay-populations-1.png)<!-- -->
+
+…or conditions within one cell type, here split by population:
+
+``` r
+plot_cells(samples, Ctla4, population = c("Tregs", "Tconv"),
+           color = group) |>
+  split_plot(by = population)
+```
+
+![](man/figures/README-overlay-groups-1.png)<!-- -->
+
+Colours are changed with `adjust_colors()`, and `color = sample` shows
+every sample as its own curve.
 
 ### Gating schemes
 
-`plot_gating_scheme()` draws the whole gating tree of one sample, or
-with `population` only the path to one cell type, as a
-[tidylayouts](https://github.com/jbengler/tidylayouts) figure:
+`plot_gating_scheme()` draws the gating tree as a
+[tidylayouts](https://github.com/jbengler/tidylayouts) figure: the whole
+tree, or with `population` only the path to one cell type. Like
+`plot_cells()`, it pools all samples; filter `data` to show one sample.
 
 ``` r
-plot_gating_scheme(samples, gating, population = "Tregs")
+plot_gating_scheme(samples, population = "Tregs")
 ```
 
 ![](man/figures/README-scheme-1.png)<!-- -->
+
+With `rows`, every step becomes a column split into rows, so conditions
+or samples can be compared step by step. `steps` picks the panels to
+show:
+
+``` r
+plot_gating_scheme(samples, population = "Tregs",
+                   steps = c("Live", "CD4+Foxp3+"), rows = group)
+```
+
+![](man/figures/README-scheme-rows-1.png)<!-- -->
+
+### Checking a gating against data
+
+Analysis functions check that the channels of the gates exist before
+reading events, and `check_gating()` checks everything up front,
+including gates adjusted for samples that are not in the data (for
+example after renaming files):
+
+``` r
+check_gating(samples)
+#> v Gating fits the data: 6 gates on 5 channels in 12 samples.
+```
 
 ## Single-cell data
 

@@ -75,7 +75,7 @@ is_gating <- function(x) {
   inherits(x, "tidycyto_gating")
 }
 
-check_gating <- function(gating, arg = rlang::caller_arg(gating), call = rlang::caller_env()) {
+check_gating_arg <- function(gating, arg = rlang::caller_arg(gating), call = rlang::caller_env()) {
   if (!is_gating(gating)) {
     cli::cli_abort(
       c("{.arg {arg}} must be a gating.", "i" = "Create one with {.fn new_gating}."),
@@ -178,7 +178,9 @@ channel_transform <- function(gating, channel) {
 #'   nudged gate, for example after a shift between batches.
 #' * `remove_gate()` removes a gate that no cell type uses.
 #'
-#' @param gating A gating from [new_gating()].
+#' @param x A gating from [new_gating()], or a tibble of samples: then the
+#'   gating attached with [set_gating()] is updated (a new one is started from
+#'   the samples if none is attached), and the samples are returned.
 #' @param name Gate name. For quadrant gates, `NULL` (names from
 #'   [gate_quadrant()]) or four names. For `adjust_gate()` on a quadrant gate,
 #'   the name of any of its four gates; all four move together.
@@ -187,57 +189,60 @@ channel_transform <- function(gating, channel) {
 #'   the same type and channels.
 #' @param sample Sample names (values of the `sample` column of
 #'   [read_fcs()]) to adjust the gate for. `NULL` changes the default shape.
-#' @returns The updated gating.
+#' @returns The updated gating, or the samples with the updated gating
+#'   attached.
 #' @examples
 #' g <- new_gating() |>
 #'   add_gate("CD4+", gate_interval(CD4, min = 3000)) |>
 #'   adjust_gate("CD4+", gate_interval(CD4, min = 4000), sample = "donor_7")
 #' g$vertices
 #' @export
-add_gate <- function(gating, name, gate) {
-  gating <- check_gating(gating)
-  if (!is_gate(gate)) {
-    cli::cli_abort("{.arg gate} must be a gate, for example from {.fn gate_polygon}.")
-  }
-  names <- gate_names(gate, if (missing(name)) NULL else name)
-  existing <- intersect(names, gating$gates$gate)
-  if (length(existing) > 0) {
-    cli::cli_abort(
-      c(
-        "{cli::qty(existing)}Gate{?s} {.val {existing}} already exist{?s/}.",
-        "i" = "Use {.fn adjust_gate} to change a gate, or {.fn remove_gate} first."
+add_gate <- function(x, name = NULL, gate) {
+  update_gating(x, function(gating) {
+    gating <- check_gating_arg(gating)
+    if (!is_gate(gate)) {
+      cli::cli_abort("{.arg gate} must be a gate, for example from {.fn gate_polygon}.")
+    }
+    names <- gate_names(gate, name)
+    existing <- intersect(names, gating$gates$gate)
+    if (length(existing) > 0) {
+      cli::cli_abort(
+        c(
+          "{cli::qty(existing)}Gate{?s} {.val {existing}} already exist{?s/}.",
+          "i" = "Use {.fn adjust_gate} to change a gate, or {.fn remove_gate} first."
+        )
       )
+    }
+
+    res <- resolve_gate_transforms(gating, gate)
+    gating <- res$gating
+    gate <- res$gate
+
+    rows <- lapply(seq_along(names), function(i) {
+      tibble::as_tibble(c(
+        list(
+          gate = names[i],
+          gate_set = names[1],
+          type = gate$type,
+          quadrant = if (gate$type == "quadrant") quadrant_positions[i] else NA_character_,
+          x = gate$x,
+          y = gate$y
+        ),
+        transform_to_row(gate$x_transform, "x_"),
+        if (is.null(gate$y_transform)) {
+          stats::setNames(as.list(rep(NA, 6)), names(transform_columns("y_")))
+        } else {
+          transform_to_row(gate$y_transform, "y_")
+        }
+      ))
+    })
+    gating$gates <- vctrs::vec_rbind(empty_gates(), gating$gates, !!!rows)
+    gating$vertices <- vctrs::vec_rbind(
+      gating$vertices,
+      !!!lapply(names, function(n) vertex_rows(n, NA_character_, gate$vertices))
     )
-  }
-
-  res <- resolve_gate_transforms(gating, gate)
-  gating <- res$gating
-  gate <- res$gate
-
-  rows <- lapply(seq_along(names), function(i) {
-    tibble::as_tibble(c(
-      list(
-        gate = names[i],
-        gate_set = names[1],
-        type = gate$type,
-        quadrant = if (gate$type == "quadrant") quadrant_positions[i] else NA_character_,
-        x = gate$x,
-        y = gate$y
-      ),
-      transform_to_row(gate$x_transform, "x_"),
-      if (is.null(gate$y_transform)) {
-        stats::setNames(as.list(rep(NA, 6)), names(transform_columns("y_")))
-      } else {
-        transform_to_row(gate$y_transform, "y_")
-      }
-    ))
+    gating
   })
-  gating$gates <- vctrs::vec_rbind(empty_gates(), gating$gates, !!!rows)
-  gating$vertices <- vctrs::vec_rbind(
-    gating$vertices,
-    !!!lapply(names, function(n) vertex_rows(n, NA_character_, gate$vertices))
-  )
-  gating
 }
 
 gate_names <- function(gate, name, call = rlang::caller_env()) {
@@ -293,55 +298,59 @@ vertex_rows <- function(gate, sample, vertices) {
 
 #' @rdname add_gate
 #' @export
-adjust_gate <- function(gating, name, gate, sample = NULL) {
-  gating <- check_gating(gating)
-  row <- gating$gates[gating$gates$gate == name, , drop = FALSE]
-  if (nrow(row) == 0) {
-    cli::cli_abort("Can't find gate {.val {name}}.")
-  }
-  if (!is_gate(gate) || gate$type != row$type || gate$x != row$x || !identical(gate$y, row$y)) {
-    cli::cli_abort(
-      "{.arg gate} must be a {row$type} gate on the same channels as {.val {name}}."
-    )
-  }
-  if (!is.null(sample) && (!is.character(sample) || anyNA(sample) || length(sample) == 0)) {
-    cli::cli_abort("{.arg sample} must be a character vector of sample names, or {.code NULL}.")
-  }
-  members <- gating$gates$gate[gating$gates$gate_set == row$gate_set]
-  targets <- sample %||% NA_character_
-  v <- gating$vertices
-  # `%in%` matches NA to NA, so this also covers the default shape.
-  drop <- v$gate %in% members & v$sample %in% targets
-  rows <- list()
-  for (m in members) {
-    for (s in targets) {
-      rows <- c(rows, list(vertex_rows(m, s, gate$vertices)))
+adjust_gate <- function(x, name, gate, sample = NULL) {
+  update_gating(x, function(gating) {
+    gating <- check_gating_arg(gating)
+    row <- gating$gates[gating$gates$gate == name, , drop = FALSE]
+    if (nrow(row) == 0) {
+      cli::cli_abort("Can't find gate {.val {name}}.")
     }
-  }
-  gating$vertices <- vctrs::vec_rbind(v[!drop, ], !!!rows)
-  gating
+    if (!is_gate(gate) || gate$type != row$type || gate$x != row$x || !identical(gate$y, row$y)) {
+      cli::cli_abort(
+        "{.arg gate} must be a {row$type} gate on the same channels as {.val {name}}."
+      )
+    }
+    if (!is.null(sample) && (!is.character(sample) || anyNA(sample) || length(sample) == 0)) {
+      cli::cli_abort("{.arg sample} must be a character vector of sample names, or {.code NULL}.")
+    }
+    members <- gating$gates$gate[gating$gates$gate_set == row$gate_set]
+    targets <- sample %||% NA_character_
+    v <- gating$vertices
+    # `%in%` matches NA to NA, so this also covers the default shape.
+    drop <- v$gate %in% members & v$sample %in% targets
+    rows <- list()
+    for (m in members) {
+      for (s in targets) {
+        rows <- c(rows, list(vertex_rows(m, s, gate$vertices)))
+      }
+    }
+    gating$vertices <- vctrs::vec_rbind(v[!drop, ], !!!rows)
+    gating
+  })
 }
 
 #' @rdname add_gate
 #' @export
-remove_gate <- function(gating, name) {
-  gating <- check_gating(gating)
-  missing <- setdiff(name, gating$gates$gate)
-  if (length(missing) > 0) {
-    cli::cli_abort("{cli::qty(missing)}Can't find gate{?s} {.val {missing}}.")
-  }
-  used <- gating$populations[gating$populations$gate %in% name, , drop = FALSE]
-  if (nrow(used) > 0) {
-    cli::cli_abort(
-      c(
-        "{cli::qty(unique(used$gate))}Gate{?s} {.val {unique(used$gate)}} {?is/are} used by {.val {unique(used$population)}}.",
-        "i" = "Remove these populations first with {.fn remove_population}."
+remove_gate <- function(x, name) {
+  update_gating(x, function(gating) {
+    gating <- check_gating_arg(gating)
+    missing <- setdiff(name, gating$gates$gate)
+    if (length(missing) > 0) {
+      cli::cli_abort("{cli::qty(missing)}Can't find gate{?s} {.val {missing}}.")
+    }
+    used <- gating$populations[gating$populations$gate %in% name, , drop = FALSE]
+    if (nrow(used) > 0) {
+      cli::cli_abort(
+        c(
+          "{cli::qty(unique(used$gate))}Gate{?s} {.val {unique(used$gate)}} {?is/are} used by {.val {unique(used$population)}}.",
+          "i" = "Remove these populations first with {.fn remove_population}."
+        )
       )
-    )
-  }
-  gating$gates <- gating$gates[!gating$gates$gate %in% name, ]
-  gating$vertices <- gating$vertices[!gating$vertices$gate %in% name, ]
-  gating
+    }
+    gating$gates <- gating$gates[!gating$gates$gate %in% name, ]
+    gating$vertices <- gating$vertices[!gating$vertices$gate %in% name, ]
+    gating
+  })
 }
 
 # Populations -------------------------------------------------------------------------
@@ -358,11 +367,12 @@ remove_gate <- function(gating, name) {
 #' always defined. Cell types that share the first steps of their paths form
 #' the gating tree.
 #'
-#' @param gating A gating from [new_gating()].
+#' @inheritParams add_gate
 #' @param name Name of the cell type, for example `"Tregs"`.
 #' @param path The path, as a single string with steps separated by `>`, or as
 #'   a character vector of gate names.
-#' @returns The updated gating.
+#' @returns The updated gating, or the samples with the updated gating
+#'   attached.
 #' @examples
 #' new_gating() |>
 #'   add_gate("CD4+", gate_interval(CD4, min = 3000)) |>
@@ -370,41 +380,45 @@ remove_gate <- function(gating, name) {
 #'   add_population("Tregs", "CD4+ > Foxp3+") |>
 #'   add_population("Tconv", "CD4+ > !Foxp3+")
 #' @export
-add_population <- function(gating, name, path) {
-  gating <- check_gating(gating)
-  if (!is.character(name) || length(name) != 1 || is.na(name) || name == "") {
-    cli::cli_abort("{.arg name} must be a single, non-empty string.")
-  }
-  if (name %in% gating$populations$population) {
-    cli::cli_abort(
-      c("Population {.val {name}} already exists.", "i" = "Remove it first with {.fn remove_population}.")
-    )
-  }
-  steps <- parse_path(path)
-  missing <- setdiff(steps$gate, gating$gates$gate)
-  if (length(missing) > 0) {
-    cli::cli_abort(
-      c(
-        "{cli::qty(missing)}Can't find gate{?s} {.val {missing}}.",
-        "i" = "Add gates with {.fn add_gate} before using them in a path."
+add_population <- function(x, name, path) {
+  update_gating(x, function(gating) {
+    gating <- check_gating_arg(gating)
+    if (!is.character(name) || length(name) != 1 || is.na(name) || name == "") {
+      cli::cli_abort("{.arg name} must be a single, non-empty string.")
+    }
+    if (name %in% gating$populations$population) {
+      cli::cli_abort(
+        c("Population {.val {name}} already exists.", "i" = "Remove it first with {.fn remove_population}.")
       )
-    )
-  }
-  rows <- tibble::tibble(population = name, step = seq_len(nrow(steps)), gate = steps$gate, negate = steps$negate)
-  gating$populations <- vctrs::vec_rbind(gating$populations, rows)
-  gating
+    }
+    steps <- parse_path(path)
+    missing <- setdiff(steps$gate, gating$gates$gate)
+    if (length(missing) > 0) {
+      cli::cli_abort(
+        c(
+          "{cli::qty(missing)}Can't find gate{?s} {.val {missing}}.",
+          "i" = "Add gates with {.fn add_gate} before using them in a path."
+        )
+      )
+    }
+    rows <- tibble::tibble(population = name, step = seq_len(nrow(steps)), gate = steps$gate, negate = steps$negate)
+    gating$populations <- vctrs::vec_rbind(gating$populations, rows)
+    gating
+  })
 }
 
 #' @rdname add_population
 #' @export
-remove_population <- function(gating, name) {
-  gating <- check_gating(gating)
-  missing <- setdiff(name, gating$populations$population)
-  if (length(missing) > 0) {
-    cli::cli_abort("{cli::qty(missing)}Can't find population{?s} {.val {missing}}.")
-  }
-  gating$populations <- gating$populations[!gating$populations$population %in% name, ]
-  gating
+remove_population <- function(x, name) {
+  update_gating(x, function(gating) {
+    gating <- check_gating_arg(gating)
+    missing <- setdiff(name, gating$populations$population)
+    if (length(missing) > 0) {
+      cli::cli_abort("{cli::qty(missing)}Can't find population{?s} {.val {missing}}.")
+    }
+    gating$populations <- gating$populations[!gating$populations$population %in% name, ]
+    gating
+  })
 }
 
 parse_path <- function(path, call = rlang::caller_env()) {
@@ -503,4 +517,35 @@ gating_tree <- function(gating) {
   )
   nodes$children <- lapply(nodes$id, function(id) ids[parents == id])
   cli::tree(nodes[c("id", "children", "label")], root = "All events")
+}
+
+
+# Gating verbs take a gating or a tibble of samples. For samples, `f` updates
+# the attached gating, started from the samples if there is none.
+update_gating <- function(x, f, call = rlang::caller_env()) {
+  # Errors raised inside `f` should name the verb, not `f(x)`.
+  verb_call <- rlang::frame_call(call)
+  run <- function(gating) {
+    tryCatch(f(gating), rlang_error = function(e) {
+      if (is.call(e$call) && identical(e$call[[1]], quote(f))) {
+        e$call <- verb_call
+      }
+      stop(e)
+    })
+  }
+  if (is_gating(x)) {
+    return(run(x))
+  }
+  if (is.data.frame(x) && is_events(x$events)) {
+    gating <- attr(x, "gating", exact = TRUE)
+    if (is.null(gating)) {
+      cli::cli_inform(c("i" = "No gating attached; starting a new one with channel transforms from the samples."))
+      gating <- new_gating(x)
+    }
+    return(set_gating(x, run(gating)))
+  }
+  cli::cli_abort(
+    "{.arg x} must be a gating from {.fn new_gating} or a tibble of samples from {.fn read_fcs}.",
+    call = call
+  )
 }

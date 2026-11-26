@@ -10,8 +10,10 @@ plot_cells(
   y = NULL,
   gating = NULL,
   population = NULL,
+  color = NULL,
   gates = TRUE,
   labels = TRUE,
+  gate_names = TRUE,
   x_transform = "auto",
   y_transform = "auto",
   x_decades = NULL,
@@ -30,11 +32,20 @@ samples you want to show.}
 \code{y} for a histogram.}
 
 \item{gating}{A gating from \code{\link[=new_gating]{new_gating()}}. Its gates are drawn, and its
-channel transforms are used for the axes.}
+channel transforms are used for the axes. \code{NULL} uses the gating attached
+to \code{data} with \code{\link[=set_gating]{set_gating()}}, if any.}
 
 \item{population}{The population to plot: a cell type or a path of gates
 such as \code{"Cells > Live"} (see \code{\link[=get_frequencies]{get_frequencies()}}). \code{NULL} plots all
-events.}
+events. Several populations are stacked, with their name in a
+\code{population} column for \code{color} or \code{split_plot()}; gates are then not
+drawn.}
+
+\item{color}{For histograms: a column to colour curves by, such as a
+condition, \code{sample} or \code{population}. Every colour gets its own curve,
+scaled to its own mode, with its samples counting equally. Gate labels
+are left out, as one percentage per panel would not match the curves.
+Adjust colours with \code{adjust_colors()}.}
 
 \item{gates}{Which gates to draw: \code{TRUE} draws every gate that follows
 \code{population} in the gating tree and uses the plotted channels; \code{FALSE}
@@ -42,7 +53,11 @@ draws none; gate names draw only these.}
 
 \item{labels}{Whether to label gates with the percentage of the plotted
 events inside them (percent of parent). Labels follow the panels: after
-\code{split_plot(by = group)} they show the pooled percentage of each group.}
+\code{split_plot(by = group)} they show the mean percentage of each group's
+samples.}
+
+\item{gate_names}{Whether to write the gate name with the percentage (above
+it).}
 
 \item{x_transform, y_transform}{Axis transform: \code{"auto"} (the transform of
 a drawn gate, otherwise the channel transform of \code{gating}, otherwise
@@ -69,13 +84,20 @@ in bins.}
 A tidyplot.
 }
 \description{
-\code{plot_cells()} draws a classic flow cytometry plot of one or two channels,
-one panel per sample. With \code{x} and \code{y} it is a pseudocolor plot: events are
+\code{plot_cells()} draws a classic flow cytometry plot of one or two channels.
+With \code{x} and \code{y} it is a pseudocolor plot: events are
 binned on the display scale and coloured by local density, drawn as a single
 raster image per panel so that plots of millions of events stay small and
 fast. With \code{x} only it is a histogram scaled to the mode (\% of max).
 }
 \details{
+All samples in \code{data} are pooled into one panel, and every sample counts
+equally: each event is weighted by 1 / (events of its sample). Gate labels
+are then the mean of the samples' percentages. Split the plot with
+\code{split_plot()}, for example \code{split_plot(by = sample)} for one panel per
+sample or \code{split_plot(by = condition)} for one pooled panel per condition;
+every panel pools its own samples in the same way.
+
 The result is a tidyplot, so it is adjusted with the tidyplots verbs:
 \code{adjust_size()}, \code{adjust_font()}, \code{adjust_x_axis()} (also to change the
 transform or the limits, see \code{\link[=decades]{decades()}}), \code{adjust_x_axis_title()},
@@ -89,11 +111,17 @@ plot_cells(samples, FSC_A, SSC_A)
 plot_cells(samples, CD4, Foxp3, y_decades = c(2, 5))
 plot_cells(samples, CD25)
 
+# Histogram overlays
+plot_cells(samples, CD25, population = "Tregs", color = group)
+plot_cells(samples, CD25, population = c("Tregs", "Tconv"),
+           color = population)
+
+plot_cells(samples, CD4, Foxp3) |> split_plot(by = sample)
 plot_cells(samples, CD4, Foxp3) |>
   split_plot(by = group) |>
   adjust_size(30, 30)
 
 # Gates following "Cells > Live" on CD4 vs Foxp3, with percentages
-plot_cells(samples, CD4, Foxp3, gating = gating, population = "Cells > Live")
+plot_cells(samples, CD4, Foxp3, population = "Cells > Live")
 }
 }

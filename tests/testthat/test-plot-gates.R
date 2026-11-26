@@ -32,10 +32,14 @@ test_that("plot_cells draws gates with frequency labels", {
   expect_s3_class(p, "tidyplot")
   expect_true("StatGateFraction" %in% layer_classes(p))
   labs <- label_data(p)
-  # Two samples, four quadrants: 300, 200, 400 and 0 of 900 cells.
-  expect_setequal(unique(labs$label), c("33.3", "22.2", "44.4", "0.0"))
-  expect_equal(nrow(labs), 8)
+  # Four quadrants: 300, 200, 400 and 0 of 900 cells; samples pooled.
+  expect_setequal(unique(labs$label), c("CD4+CD8-\n33.3", "CD4-CD8+\n22.2", "CD4-CD8-\n44.4", "CD4+CD8+\n0.0"))
+  expect_equal(nrow(labs), 4)
+  expect_equal(nrow(label_data(split_plot(p, by = sample))), 8)
   expect_true(all(is.infinite(labs$x)))
+
+  unnamed <- plot_cells(s, CD4, CD8, gating = g, population = "Cells", gate_names = FALSE)
+  expect_setequal(unique(label_data(unnamed)$label), c("33.3", "22.2", "44.4", "0.0"))
 
   no_labels <- plot_cells(s, CD4, CD8, gating = g, population = "Cells", labels = FALSE)
   expect_false("StatGateFraction" %in% layer_classes(no_labels))
@@ -51,14 +55,14 @@ test_that("labels follow the panels", {
     tidyplots::split_plot(by = group)
   labs <- label_data(p)
   expect_equal(nrow(labs), 1)
-  expect_equal(labs$label, "90.0")
+  expect_equal(labs$label, "Cells\n90.0")
 })
 
 test_that("plot_cells plots the events of a population", {
   s <- cluster_samples()
   p <- plot_cells(s[1, ], CD4, CD8, gating = cluster_gating(), population = "CD8 T")
   expect_equal(nrow(p$data), 200)
-  expect_error(plot_cells(s, CD4, CD8, population = "CD8 T"), "needs a")
+  expect_error(plot_cells(s, CD4, CD8, population = "CD8 T"), "No gating")
   expect_error(plot_cells(s, CD4, CD8, gating = cluster_gating(), gates = 1), "gates")
 })
 
@@ -83,7 +87,7 @@ test_that("histograms draw interval gates above the curve", {
   s <- cluster_samples()
   p <- plot_cells(s[1, ], CD4, gating = cluster_gating(), population = "Cells")
   labs <- label_data(p)
-  expect_equal(labs$label, "33.3")
+  expect_equal(labs$label, "CD4+ 33.3")
   expect_gt(labs$y, 100)
   expect_equal(built(p)$layout$panel_params[[1]]$y$get_labels(), c("0", "50", "100"))
 })
@@ -109,16 +113,17 @@ test_that("per-sample adjustments are drawn in their own panel", {
   s <- cluster_samples()
   g <- cluster_gating() |>
     adjust_gate("Cells", gate_rectangle(FSC_A, SSC_A, xmin = 2e5), sample = "s2")
-  p <- plot_cells(s, FSC_A, SSC_A, gating = g)
+  p <- plot_cells(s, FSC_A, SSC_A, gating = g) |> split_plot(by = sample)
   outlines <- built(p)$data[[which(layer_classes(p) == "StatIdentity")[1]]]
   expect_equal(length(unique(outlines$PANEL)), 2)
   labs <- label_data(p)
-  expect_setequal(labs$label, c("90.0", "0.0"))
+  expect_setequal(labs$label, c("Cells\n90.0", "Cells\n0.0"))
 })
 
-test_that("plot_gating_scheme arranges the tree or a path", {
+test_that("plot_gating_scheme arranges the tree, a path, rows and steps", {
   skip_if_not_installed("tidylayouts")
   s <- cluster_samples()
+  s$condition <- c("ctrl", "treated")
   g <- cluster_gating()
   panels <- tree_panels(g)
   expect_equal(length(panels), 3)
@@ -127,9 +132,62 @@ test_that("plot_gating_scheme arranges the tree or a path", {
   path <- path_panels(g, resolve_population(g, "CD4 T")$steps)
   expect_equal(length(path), 2)
 
-  layout <- plot_gating_scheme(s, g)
-  expect_s3_class(layout, "tidylayout")
-  expect_s3_class(plot_gating_scheme(s, g, population = "CD8 T", sample = "s2"), "tidylayout")
-  expect_error(plot_gating_scheme(s, g, sample = "nope"), "Can't find sample")
-  expect_error(plot_gating_scheme(s, new_gating()), "no cell types")
+  expect_s3_class(plot_gating_scheme(s, gating = g), "tidylayout")
+  expect_s3_class(plot_gating_scheme(s[2, ], gating = g, population = "CD8 T"), "tidylayout")
+  by_condition <- plot_gating_scheme(s, gating = g, population = "CD4 T", rows = condition)
+  expect_s3_class(by_condition, "tidylayout")
+  expect_s3_class(plot_gating_scheme(s, gating = g, population = "CD4 T", steps = "CD4+CD8-", rows = sample), "tidylayout")
+
+  expect_error(plot_gating_scheme(s, gating = g, rows = nope), "Can't find column")
+  expect_error(plot_gating_scheme(s, gating = g, steps = "Nope"), "not part of")
+  expect_error(plot_gating_scheme(s, gating = new_gating()), "no cell types")
+})
+
+test_that("theme_cyto draws a box around the panel", {
+  s <- cluster_samples()
+  p <- plot_cells(s[1, ], CD4, CD8)
+  expect_s3_class(p$theme$panel.border, "ggplot2::element_rect")
+  expect_s3_class(p$theme$axis.line, "ggplot2::element_blank")
+  open <- tidyplots::theme_tidyplot(p)
+  expect_s3_class(open$theme$panel.border, "ggplot2::element_blank")
+  expect_s3_class(theme_cyto(open)$theme$panel.border, "ggplot2::element_rect")
+  expect_error(theme_cyto(ggplot2::ggplot()), "tidyplot")
+  expect_no_error(ggplot2::ggplotGrob(p))
+})
+
+test_that("histograms overlay curves by colour", {
+  s <- cluster_samples()
+  s$condition <- c("ctrl", "treated")
+  g <- cluster_gating()
+
+  p <- plot_cells(s, CD4, gating = g, population = "Cells", color = condition)
+  d <- built(p)$data[[1]]
+  expect_equal(length(unique(d$group)), 2)
+  # Each curve is scaled to its own mode.
+  expect_equal(as.vector(tapply(d$y, d$group, max)), c(100, 100))
+  expect_false("StatGateFraction" %in% layer_classes(p))
+  expect_no_error(ggplot2::ggplotGrob(p))
+  expect_no_error(ggplot2::ggplotGrob(tidyplots::adjust_colors(p, c("grey50", "black"))))
+
+  numeric_color <- plot_cells(s, CD4, color = n_events)
+  expect_true(is.factor(numeric_color$data$n_events))
+
+  expect_error(plot_cells(s, CD4, CD8, color = condition), "only supported for histograms")
+  expect_error(plot_cells(s, CD4, color = nope), "Can't find column")
+})
+
+test_that("several populations are stacked with a population column", {
+  s <- cluster_samples()
+  g <- cluster_gating()
+  p <- plot_cells(s, CD8, gating = g, population = c("CD4 T", "CD8 T"), color = population)
+  expect_equal(levels(p$data$population), c("CD4 T", "CD8 T"))
+  expect_equal(as.vector(table(p$data$population)), c(600, 400))
+  # Weights are per sample and population: each sums to 1.
+  sums <- tapply(p$data$.weight, list(p$data$sample, p$data$population), sum)
+  expect_equal(as.vector(sums), rep(1, 4))
+  # Gates follow one parent, so none with several populations.
+  two_d <- plot_cells(s, CD4, CD8, gating = g, population = c("CD4 T", "CD8 T"))
+  expect_equal(length(two_d$layers), 1)
+  expect_error(plot_cells(s, CD4, gating = g, population = c("CD4 T", "CD4 T")), "different populations")
+  expect_error(plot_cells(s, CD4, population = "CD4 T"), "No gating")
 })

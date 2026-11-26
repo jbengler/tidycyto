@@ -9,7 +9,7 @@ test_that("point_in_polygon handles convex and concave polygons", {
 
 test_that("frequencies match the known clusters", {
   s <- cluster_samples()
-  f <- get_frequencies(s, cluster_gating())
+  f <- get_frequencies(s, gating = cluster_gating())
   expect_equal(nrow(f), 6)
   s1 <- f[f$sample == "s1", ]
   expect_equal(s1$population, c("CD4 T", "CD8 T", "Not CD4"))
@@ -25,25 +25,25 @@ test_that("frequencies match the known clusters", {
 test_that("paths, intermediate steps and references", {
   s <- cluster_samples()
   g <- cluster_gating()
-  f <- get_frequencies(s[1, ], g, c("Cells", "Cells > CD4+", "CD4+CD8-"))
+  f <- get_frequencies(s[1, ], gating = g, c("Cells", "Cells > CD4+", "CD4+CD8-"))
   expect_equal(f$population, c("Cells", "Cells > CD4+", "CD4+CD8-"))
   expect_equal(f$count, c(900L, 300L, 300L))
   expect_equal(f$parent, c("All events", "Cells", "All events"))
 
-  r <- get_frequencies(s[1, ], g, c("CD4 T", "CD4+CD8-"), of = "Cells")
+  r <- get_frequencies(s[1, ], gating = g, c("CD4 T", "CD4+CD8-"), of = "Cells")
   expect_equal(r$reference, c("Cells", "Cells"))
   expect_equal(r$reference_count, c(900L, 900L))
   expect_equal(r$percent_of_reference, c(100 * 300 / 900, NA))
 
-  expect_error(get_frequencies(s, g, "Nope"), "Can't find population")
-  expect_error(get_frequencies(s, new_gating()), "no cell types")
+  expect_error(get_frequencies(s, gating = g, "Nope"), "Can't find population")
+  expect_error(get_frequencies(s, gating = new_gating()), "no cell types")
 })
 
 test_that("per-sample gate adjustments apply to their sample only", {
   s <- cluster_samples()
   g <- cluster_gating() |>
     adjust_gate("CD4+", gate_interval(CD4, min = 20000), sample = "s2")
-  f <- get_frequencies(s, g, "Cells > CD4+")
+  f <- get_frequencies(s, gating = g, "Cells > CD4+")
   expect_equal(f$count, c(300L, 0L))
 })
 
@@ -64,23 +64,23 @@ test_that("polygons are straight in the display space they were drawn in", {
   g_log <- new_gating() |>
     add_gate("T", gate_polygon(CD4, CD8, tri, x_transform = transform_logicle(w = 0.5), y_transform = transform_logicle(w = 0.5))) |>
     add_population("T", "T")
-  expect_equal(get_frequencies(p, g_lin)$count, 10L)
-  expect_equal(get_frequencies(p, g_log)$count, 0L)
+  expect_equal(get_frequencies(p, gating = g_lin)$count, 10L)
+  expect_equal(get_frequencies(p, gating = g_log)$count, 0L)
 })
 
 test_that("MFI summarises markers per population", {
   s <- cluster_samples()
-  mfi <- get_mfi(s[1, ], cluster_gating(), CD4, CD8, populations = c("CD4 T", "CD8 T"))
+  mfi <- get_mfi(s[1, ], gating = cluster_gating(), CD4, CD8, populations = c("CD4 T", "CD8 T"))
   expect_equal(nrow(mfi), 4)
   expect_equal(mfi$marker, c("CD4", "CD8", "CD4", "CD8"))
   expect_equal(mfi$value, c(1e4, 10, 10, 1e4), tolerance = 1e-3)
   expect_equal(mfi$count, c(300L, 300L, 200L, 200L))
   expect_equal(unique(mfi$statistic), "median")
-  expect_equal(get_mfi(s[1, ], cluster_gating(), CD4, populations = "CD4 T", statistic = "mean")$value, 1e4, tolerance = 1e-2)
+  expect_equal(get_mfi(s[1, ], gating = cluster_gating(), CD4, populations = "CD4 T", statistic = "mean")$value, 1e4, tolerance = 1e-2)
 
   empty <- cluster_gating() |> adjust_gate("CD4+", gate_interval(CD4, min = 1e6))
-  expect_true(is.na(get_mfi(s[1, ], empty, CD4, populations = "Cells > CD4+")$value))
-  expect_error(get_mfi(s, cluster_gating()), "at least one marker")
+  expect_true(is.na(get_mfi(s[1, ], gating = empty, CD4, populations = "Cells > CD4+")$value))
+  expect_error(get_mfi(s, gating = cluster_gating()), "at least one marker")
 })
 
 test_that("get_cells returns the events of a population", {
@@ -90,21 +90,34 @@ test_that("get_cells returns the events of a population", {
   expect_equal(nrow(ev), 400)
   expect_true(all(ev$CD8 > 1000))
   expect_equal(nrow(get_cells(s, CD4, gating = g, population = "CD8 T", max_events = 50)), 100)
-  expect_error(get_cells(s, CD4, population = "CD8 T"), "needs a")
+  expect_error(get_cells(s, CD4, population = "CD8 T"), "No gating")
 })
 
 test_that("gate masks are cached", {
   s <- cluster_samples()
   clear_cache()
-  get_frequencies(s, cluster_gating())
+  get_frequencies(s, gating = cluster_gating())
   n <- sum(startsWith(names(the$cache), "gate#"))
   expect_gt(n, 0)
-  get_frequencies(s, cluster_gating())
+  get_frequencies(s, gating = cluster_gating())
   expect_equal(sum(startsWith(names(the$cache), "gate#")), n)
 })
 
 test_that("gates on unknown channels give an informative error", {
   s <- cluster_samples()
   g <- new_gating() |> add_gate("X", gate_interval(Foxp3, min = 1)) |> add_population("X", "X")
-  expect_error(get_frequencies(s, g), "doesn't have")
+  expect_error(get_frequencies(s, gating = g), "don't have")
+  expect_error(get_cells(s, CD4, gating = g, population = "X"), "don't have")
+})
+
+test_that("check_gating reports problems between gating and data", {
+  s <- cluster_samples()
+  g <- cluster_gating()
+  expect_message(out <- check_gating(s, g), "fits the data")
+  expect_identical(out, s)
+  renamed <- adjust_gate(g, "CD4+", gate_interval(CD4, min = 2000), sample = c("s1", "old_name"))
+  expect_warning(expect_message(check_gating(s, renamed)), "old_name")
+  wrong <- add_gate(g, "X", gate_interval(Foxp3, min = 1))
+  expect_error(check_gating(s, wrong), "Foxp3")
+  expect_error(check_gating(mtcars, g), "read_fcs")
 })

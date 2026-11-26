@@ -5,18 +5,19 @@
 \alias{read_gating}
 \title{Write and read gatings}
 \usage{
-write_gating(gating, dir)
+write_gating(x, dir)
 
 read_gating(dir)
 }
 \arguments{
-\item{gating}{A gating from \code{\link[=new_gating]{new_gating()}}.}
+\item{x}{A gating from \code{\link[=new_gating]{new_gating()}}, or a tibble of samples with an
+attached gating (see \code{\link[=set_gating]{set_gating()}}).}
 
 \item{dir}{Folder to write to or read from. \code{write_gating()} creates it if
 needed and overwrites existing gating files in it.}
 }
 \value{
-\code{write_gating()} returns \code{gating}, invisibly. \code{read_gating()}
+\code{write_gating()} returns \code{x}, invisibly. \code{read_gating()}
 returns a gating.
 }
 \description{

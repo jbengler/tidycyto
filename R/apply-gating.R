@@ -151,7 +151,8 @@ sample_names <- function(data) {
 #' tibble, one row per sample and population, ready for tidyplots.
 #'
 #' @param data A tibble of samples from [read_fcs()].
-#' @param gating A gating from [new_gating()].
+#' @param gating A gating from [new_gating()]. `NULL` uses the gating attached
+#'   to `data` with [set_gating()].
 #' @param populations Cell types (see [add_population()]) or paths of gates
 #'   such as `"Cells > Live > CD3+"`. `NULL` returns all cell types of the
 #'   gating.
@@ -171,15 +172,18 @@ sample_names <- function(data) {
 #'
 #' @examples
 #' \dontrun{
-#' get_frequencies(samples, gating)
-#' get_frequencies(samples, gating, "Tregs", of = "Cells > Live")
+#' samples <- set_gating(samples, gating)
+#' get_frequencies(samples)
+#' get_frequencies(samples, "Tregs", of = "Cells > Live")
+#' get_frequencies(samples, gating = alternative_gating)
 #' }
 #' @export
-get_frequencies <- function(data, gating, populations = NULL, of = NULL) {
+get_frequencies <- function(data, populations = NULL, of = NULL, gating = NULL) {
   data <- check_samples(data)
-  gating <- check_gating(gating)
+  gating <- resolve_gating(data, gating)
   pops <- resolve_populations(gating, populations)
   ref <- if (is.null(of)) NULL else resolve_population(gating, of)
+  check_gate_channels(data, gating, c(population_gates(pops), ref$steps$gate))
   recs <- vctrs::vec_data(data$events)
   samples <- sample_names(data)
   meta <- data[setdiff(names(data), "events")]
@@ -240,18 +244,19 @@ is_prefix <- function(prefix, steps) {
 #'   based on; `value` is `NA` if there are none).
 #' @examples
 #' \dontrun{
-#' get_mfi(samples, gating, CD25, Ctla4, populations = c("Tregs", "Tconv"))
+#' get_mfi(samples, CD25, Ctla4, populations = c("Tregs", "Tconv"))
 #' }
 #' @export
-get_mfi <- function(data, gating, ..., populations = NULL, statistic = c("median", "mean")) {
+get_mfi <- function(data, ..., populations = NULL, statistic = c("median", "mean"), gating = NULL) {
   data <- check_samples(data)
-  gating <- check_gating(gating)
+  gating <- resolve_gating(data, gating)
   statistic <- rlang::arg_match(statistic)
   markers <- vapply(rlang::ensyms(...), rlang::as_string, character(1))
   if (length(markers) == 0) {
-    cli::cli_abort("Name at least one marker in {.arg ...}, for example {.code get_mfi(samples, gating, CD25)}.")
+    cli::cli_abort("Name at least one marker in {.arg ...}, for example {.code get_mfi(samples, CD25)}.")
   }
   pops <- resolve_populations(gating, populations)
+  check_gate_channels(data, gating, population_gates(pops))
   idx <- resolve_channels(data$events, markers)
   names_out <- vctrs::vec_data(data$events)[[1]]$channels$name[idx[[1]]]
   recs <- vctrs::vec_data(data$events)
@@ -279,4 +284,87 @@ get_mfi <- function(data, gating, ..., populations = NULL, statistic = c("median
     })
   })
   vctrs::vec_rbind(!!!unlist(rows, recursive = FALSE))
+}
+
+# Checks ----------------------------------------------------------------------------------
+
+#' Check that a gating fits the data
+#'
+#' A gating is kept separate from the data, so nothing ties the two together
+#' until gates are evaluated. `check_gating()` checks them up front:
+#'
+#' * every channel used by a gate exists in every sample (an error otherwise);
+#' * gates adjusted for single samples (see [adjust_gate()]) name samples that
+#'   exist in `data`. Adjustments for missing samples are not an error, as
+#'   `data` may be a subset, but they are reported: after renaming files, an
+#'   adjustment silently stops applying.
+#'
+#' Analysis functions check channels themselves before reading events; call
+#' `check_gating()` on the full data set after reading files or building a
+#' gating.
+#'
+#' @param data A tibble of samples from [read_fcs()].
+#' @param gating A gating from [new_gating()]. `NULL` uses the gating attached
+#'   to `data` with [set_gating()].
+#' @returns `data`, invisibly, so it can be used in a pipe.
+#' @examples
+#' \dontrun{
+#' samples <- samples |> set_gating(read_gating("gating")) |> check_gating()
+#' }
+#' @export
+check_gating <- function(data, gating = NULL) {
+  data <- check_samples(data)
+  gating <- resolve_gating(data, gating)
+  validate_gating(gating)
+  check_gate_channels(data, gating, gating$gates$gate)
+
+  adjusted <- unique(stats::na.omit(gating$vertices$sample))
+  unknown <- setdiff(adjusted, sample_names(data))
+  if (length(unknown) > 0) {
+    gates <- unique(gating$vertices$gate[gating$vertices$sample %in% unknown])
+    cli::cli_warn(c(
+      "{cli::qty(unknown)}Gate{?s} {.val {gates}} {?is/are} adjusted for {length(unknown)} sample{?s} not in {.arg data}: {.val {unknown}}.",
+      "i" = "These adjustments don't apply. Fine if {.arg data} is a subset; otherwise check the {.field sample} column."
+    ))
+  }
+  cli::cli_inform(c(
+    "v" = "Gating fits the data: {nrow(gating$gates)} gate{?s} on {length(unique(c(gating$gates$x, stats::na.omit(gating$gates$y))))} channel{?s} in {nrow(data)} sample{?s}."
+  ))
+  invisible(data)
+}
+
+# Every channel used by `gates` must exist in every sample. Checked before any
+# events are read, so a gating for another panel fails early and completely.
+check_gate_channels <- function(data, gating, gates, call = rlang::caller_env()) {
+  rows <- gating$gates[gating$gates$gate %in% gates, , drop = FALSE]
+  if (nrow(rows) == 0) {
+    return(invisible())
+  }
+  channels <- unique(c(rows$x, stats::na.omit(rows$y)))
+  recs <- vctrs::vec_data(data$events)
+  problems <- character()
+  for (i in seq_along(recs)) {
+    found <- vapply(channels, function(ch) !is.na(channel_index(recs[[i]]$channels, ch)), logical(1))
+    if (!all(found)) {
+      problems <- c(problems, sprintf(
+        "%s: %s", basename(recs[[i]]$path), paste(channels[!found], collapse = ", ")
+      ))
+    }
+  }
+  if (length(problems) > 0) {
+    cli::cli_abort(
+      c(
+        "The gating uses channels that some samples don't have.",
+        stats::setNames(problems, rep("x", length(problems))),
+        "i" = "See the channels of the samples with {.fn get_channels}."
+      ),
+      call = call
+    )
+  }
+  invisible()
+}
+
+# Gates used by populations, for the early channel check.
+population_gates <- function(pops) {
+  unique(unlist(lapply(pops, function(p) p$steps$gate)))
 }

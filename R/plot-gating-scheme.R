@@ -1,43 +1,64 @@
 #' Plot a gating scheme
 #'
-#' Draws the gating scheme of one sample as a figure, for the methods section
-#' or the supplement. Every panel shows a population with the gates that
+#' Draws the gating scheme as a figure, for the methods section or to compare
+#' samples and conditions. Every panel shows a population with the gates that
 #' follow it, labelled with their percentages; the panel title names the
-#' population shown.
+#' population shown. All samples in `data` are pooled, each counting equally
+#' (see [plot_cells()]); filter `data` to show one sample.
 #'
 #' * With `population = NULL`, the whole gating tree: one row per level of the
 #'   tree, so every cell type of the gating can be traced back to all events.
-#' * With a population, only its path: one row of panels from all events to
+#' * With a population, only its path: one panel per step, from all events to
 #'   this population, showing only the gates on the path.
+#'
+#' With `rows`, every panel becomes a column split into rows by a metadata
+#' column, for example one row per condition or per sample. All panels of a
+#' column share the same axes, so rows can be compared directly.
 #'
 #' Gates that share a parent population and channels, such as the four
 #' quadrants of a quadrant gate, are drawn in one panel.
 #'
 #' @param data A tibble of samples from [read_fcs()].
-#' @param gating A gating from [new_gating()].
+#' @param gating A gating from [new_gating()]. `NULL` uses the gating attached
+#'   to `data` with [set_gating()].
 #' @param population `NULL` for the whole tree, or a cell type or path (see
 #'   [get_frequencies()]) for one path.
-#' @param sample The sample to show: a value of `data$sample` or a row
-#'   number. Defaults to the first sample.
-#' @param width,height Panel size in mm.
-#' @param ... Passed on to [plot_cells()], for example `max_events` or
-#'   `colors`.
+#' @param rows A column of `data` to split rows by, such as `condition` or
+#'   `sample`. With `rows`, the tree is laid out as one row of columns.
+#' @param steps Gate names: show only the panels with these gates, for example
+#'   to leave out scatter and live/dead gates.
+#' @param width,height Panel size in mm. Below about 40 mm, gate names of
+#'   quadrant gates may not fit; pass `gate_names = FALSE` then.
+#' @param ... Passed on to [plot_cells()], for example `gate_names`,
+#'   `max_events` or `colors`.
 #'
 #' @returns A tidylayouts layout: print it to view it, save it with
 #'   `tidylayouts::save_layout()`, or combine it with other plots. Requires
 #'   the tidylayouts package.
 #' @examples
 #' \dontrun{
-#' plot_gating_scheme(samples, gating)
-#' plot_gating_scheme(samples, gating, population = "Tregs", sample = "donor_3")
+#' plot_gating_scheme(samples)
+#' plot_gating_scheme(samples, population = "Tregs", rows = condition)
+#' plot_gating_scheme(samples, population = "Tregs",
+#'                    steps = c("CD3+", "CD4+Foxp3+"), rows = sample)
+#' samples |>
+#'   dplyr::filter(sample == "donor_3") |>
+#'   plot_gating_scheme()
 #' }
 #' @export
-plot_gating_scheme <- function(data, gating, population = NULL, sample = NULL,
-                               width = 30, height = 30, ...) {
+plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NULL, gating = NULL,
+                               width = 40, height = 40, ...) {
   rlang::check_installed("tidylayouts", reason = "to arrange the gating scheme.")
   data <- check_samples(data)
-  gating <- check_gating(gating)
-  data <- pick_sample(data, sample)
+  gating <- resolve_gating(data, gating)
+  rows <- rlang::enquo(rows)
+  split <- !rlang::quo_is_null(rows)
+  if (split) {
+    rows_name <- rlang::as_name(rows)
+    if (!rows_name %in% names(data)) {
+      cli::cli_abort("Can't find column {.field {rows_name}} in {.arg data}.")
+    }
+  }
 
   panels <- if (is.null(population)) {
     tree_panels(gating)
@@ -47,8 +68,20 @@ plot_gating_scheme <- function(data, gating, population = NULL, sample = NULL,
   if (length(panels) == 0) {
     cli::cli_abort(c("The gating has no cell types to draw.", "i" = "Add them with {.fn add_population}."))
   }
+  if (!is.null(steps)) {
+    shown <- unique(unlist(lapply(panels, `[[`, "gates")))
+    missing <- setdiff(steps, shown)
+    if (length(missing) > 0) {
+      cli::cli_abort(c(
+        "{cli::qty(missing)}Gate{?s} {.val {missing}} {?is/are} not part of this gating scheme.",
+        "i" = "Gates in it: {.val {shown}}."
+      ))
+    }
+    panels <- Filter(function(p) any(p$gates %in% steps), panels)
+  }
 
-  plots <- lapply(panels, function(p) {
+  plots <- lapply(seq_along(panels), function(k) {
+    p <- panels[[k]]
     plot <- rlang::inject(plot_cells(
       data,
       x = !!p$x,
@@ -58,11 +91,21 @@ plot_gating_scheme <- function(data, gating, population = NULL, sample = NULL,
       gates = p$gates,
       ...
     ))
+    if (split) {
+      plot <- rlang::inject(tidyplots::split_plot(plot, rows = !!rows))
+      if (k > 1) {
+        # Row labels only on the first column.
+        plot <- plot + ggplot2::theme(strip.text.y = ggplot2::element_blank())
+      }
+    }
     plot |>
       tidyplots::adjust_title(p$title) |>
       tidyplots::adjust_size(width, height)
   })
 
+  if (split) {
+    return(do.call(tidylayouts::new_row, plots))
+  }
   depths <- vapply(panels, `[[`, integer(1), "depth")
   layout <- NULL
   for (d in sort(unique(depths))) {
@@ -74,17 +117,6 @@ plot_gating_scheme <- function(data, gating, population = NULL, sample = NULL,
     }
   }
   layout
-}
-
-pick_sample <- function(data, sample, call = rlang::caller_env()) {
-  if (is.null(sample)) {
-    return(data[1, ])
-  }
-  i <- if (is.character(sample)) match(sample, sample_names(data)) else sample
-  if (length(i) != 1 || is.na(i) || i < 1 || i > nrow(data)) {
-    cli::cli_abort("Can't find sample {.val {sample}}.", call = call)
-  }
-  data[i, ]
 }
 
 # One panel per parent population and pair of channels. Each panel: the

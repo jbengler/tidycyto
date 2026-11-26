@@ -4,12 +4,10 @@
 \alias{get_frequencies}
 \title{Get population frequencies}
 \usage{
-get_frequencies(data, gating, populations = NULL, of = NULL)
+get_frequencies(data, populations = NULL, of = NULL, gating = NULL)
 }
 \arguments{
 \item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}.}
-
-\item{gating}{A gating from \code{\link[=new_gating]{new_gating()}}.}
 
 \item{populations}{Cell types (see \code{\link[=add_population]{add_population()}}) or paths of gates
 such as \code{"Cells > Live > CD3+"}. \code{NULL} returns all cell types of the
@@ -17,6 +15,9 @@ gating.}
 
 \item{of}{A population to also report frequencies of, for example \code{"Cells > Live"} for "\% of live cells". It must be a step on the path of each
 population, otherwise the frequency is \code{NA}.}
+
+\item{gating}{A gating from \code{\link[=new_gating]{new_gating()}}. \code{NULL} uses the gating attached
+to \code{data} with \code{\link[=set_gating]{set_gating()}}.}
 }
 \value{
 A tibble with the sample metadata and the columns:
@@ -37,7 +38,9 @@ tibble, one row per sample and population, ready for tidyplots.
 }
 \examples{
 \dontrun{
-get_frequencies(samples, gating)
-get_frequencies(samples, gating, "Tregs", of = "Cells > Live")
+samples <- set_gating(samples, gating)
+get_frequencies(samples)
+get_frequencies(samples, "Tregs", of = "Cells > Live")
+get_frequencies(samples, gating = alternative_gating)
 }
 }
