@@ -34,13 +34,18 @@ easy to spot.
 \item Choose the parent population and the channels, then draw: click to place
 the corners of a polygon, drag to draw a rectangle, click to set the
 centre of a quadrant gate, or, on a histogram (no y channel), drag to set
-an interval.
-\item \strong{Save gate} adds the gate together with a cell type of the same name
-for the path to it, so it becomes part of the gating tree. Quadrant gates
-add four.
-\item To change a gate, select it under \strong{Gate} and draw it again: for all
-samples, or under \strong{Apply to} for one sample only (see \code{\link[=adjust_gate]{adjust_gate()}}).
+an interval. Drag a corner, centre or end to adjust it.
+\item \strong{Save gate} (or Enter) adds the gate together with a cell type of the
+same name for the path to it, so it becomes part of the gating tree.
+Quadrant gates add four. Backspace undoes, Escape clears.
+\item Click a gate's label to show its population, edit it (drag its handles,
+then save; for all samples, or for the sample shown only, see
+\code{\link[=adjust_gate]{adjust_gate()}}) or delete it.
 }
+
+Drawing happens in the browser, which only proposes the points: R checks
+them, stores the gate and draws it, so every line and percentage shown
+comes from R.
 
 \strong{Done} returns the samples with the updated gating attached; \strong{Cancel}
 returns them unchanged. Save the gating with \code{\link[=write_gating]{write_gating()}} to keep it.

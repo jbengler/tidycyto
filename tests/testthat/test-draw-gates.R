@@ -70,7 +70,12 @@ test_that("gate outlines are thicker in the gadget", {
   expect_equal(path(emphasize_gates(p))$aes_params$colour, gate_colour)
 })
 
-test_that("the gadget server draws, saves, replaces and deletes gates", {
+# A gate as the browser proposes it: points in display units of the plot.
+propose <- function(type, x, y = NULL, edit = NULL) {
+  list(type = type, edit = edit, x = as.list(x), y = as.list(y))
+}
+
+test_that("the gadget server saves, replaces and deletes proposed gates", {
   skip_if_not_installed("shiny")
   skip_if_not_installed("miniUI")
   s <- cluster_samples()
@@ -78,14 +83,10 @@ test_that("the gadget server draws, saves, replaces and deletes gates", {
   shiny::testServer(app$server, {
     session$setInputs(parent = "Cells", x = "CD4", y = "CD8", type = "rectangle", view = "", split = "sample")
     tr <- transforms()
-    brush <- function(xmin) list(
-      xmin = tr$x$transform(xmin), xmax = tr$x$transform(50000),
-      ymin = tr$y$transform(-100), ymax = tr$y$transform(100)
-    )
-    session$setInputs(brush = brush(2000))
-    expect_false(is.null(draft()))
+    box <- function(xmin) propose("rectangle", tr$x$transform(c(xmin, 50000)), tr$y$transform(c(-100, 100)))
+    session$setInputs(proposal = box(2000))
+    expect_s3_class(state$pending$gate, "tidycyto_gate")
     # A new gate needs a name.
-    session$setInputs(save = 1)
     session$setInputs(save_mode = "new", save_name = "", save_confirm = 1)
     expect_false("CD4 box" %in% state$gating$gates$gate)
     session$setInputs(save_name = "CD4 box", save_confirm = 2)
@@ -96,21 +97,9 @@ test_that("the gadget server draws, saves, replaces and deletes gates", {
     # Drawing on one sample and replacing the gate only for it.
     session$setInputs(view = "s2")
     expect_equal(view_sample(), "s2")
-    session$setInputs(brush = brush(20000))
-    session$setInputs(save = 2)
+    session$setInputs(proposal = box(20000))
     session$setInputs(save_mode = "replace", save_replace = "CD4 box", save_scope = "sample", save_confirm = 3)
     expect_equal(get_frequencies(s, "CD4 box", gating = state$gating)$count, c(300L, 0L))
-
-    # Polygon clicks are collected and undone, without redrawing the plot.
-    session$setInputs(view = "", type = "polygon")
-    plot_before <- main_plot()
-    session$setInputs(click = list(x = tr$x$transform(10), y = tr$y$transform(5000), coords_css = list(x = 10, y = 20)))
-    session$setInputs(click = list(x = tr$x$transform(20), y = tr$y$transform(5000), coords_css = list(x = 30, y = 20)))
-    expect_equal(nrow(state$points), 2)
-    expect_equal(length(state$css), 2)
-    expect_identical(main_plot(), plot_before)
-    session$setInputs(undo = 1)
-    expect_equal(nrow(state$points), 1)
 
     # Deleting removes the gate and its cell type.
     session$setInputs(delete = 1)
@@ -118,6 +107,64 @@ test_that("the gadget server draws, saves, replaces and deletes gates", {
     expect_false("CD4 box" %in% state$gating$gates$gate)
     expect_false("CD4 box" %in% state$gating$populations$population)
   })
+})
+
+test_that("R checks every proposed gate", {
+  tr <- list(x = transform_logicle(w = 0.8), y = transform_logicle(w = 0.8))
+  ranges <- list(x = c(0, 4.5), y = c(0, 4.5))
+  check <- function(p, ...) proposal_gate(p, "CD4", "CD8", tr, ranges, ...)
+  expect_equal(check(propose("polygon", c(1, 2), c(1, 2)))$error, "A polygon needs at least 3 corners.")
+  expect_equal(check(propose("polygon", numeric(), numeric()))$error, "Draw the gate first.")
+  expect_equal(check(propose("interval", c(1, 2)))$error, "This gate type doesn't fit the plot.")
+  expect_equal(check(propose("rectangle", c(1, 2), c(1, 3, 4)))$error, "The drawn points are not valid.")
+  expect_equal(check(propose("rectangle", list(1, "x"), c(1, 2)))$error, "The drawn points are not valid.")
+  expect_equal(check(propose("rectangle", c(1, 20), c(1, 2)))$error, "The points must lie on the plot.")
+  # Panel edges only where an edited gate has them.
+  expect_equal(check(propose("rectangle", list(1, "Inf"), c(1, 2)))$error, "The points must lie on the plot.")
+  expect_match(check(propose("rectangle", c(1, 1), c(1, 2)))$error, "Gate not saved")
+  expect_equal(check(propose("rectangle", c(1, 2), c(1, 2)), edit = NULL)$gate$type, "rectangle")
+  expect_match(check(propose("rectangle", c(1, 2), c(1, 2), edit = "R"))$error, "has changed")
+  # Rectangles and intervals are sorted, values rounded in data units.
+  g <- check(propose("rectangle", c(2, 1), c(1, 2)))$gate
+  expect_equal(g$vertices$x, signif(tr$x$inverse(c(1, 2)), 4))
+  i <- proposal_gate(propose("interval", c(3, 1)), "CD4", NULL, tr, ranges)$gate
+  expect_equal(i$vertices$x, signif(tr$x$inverse(c(1, 3)), 4))
+})
+
+test_that("edits keep unmoved points and panel edges exactly", {
+  g <- add_gate(cluster_gating(), "R", gate_rectangle(CD4, CD8, xmin = 1234.567, xmax = Inf, ymin = -50, ymax = 300))
+  tr <- list(x = transform_logicle(w = 0.8), y = transform_logicle(w = 0.8))
+  ranges <- list(x = c(0, 4.5), y = c(0, 4.5))
+  info <- edit_start(g, "R", NULL, tr, ranges)
+  expect_equal(info$type, "rectangle")
+  expect_equal(info$x[2], Inf)
+  expect_equal(encode_inf(info$x)[[2]], "Inf")
+  # Sent back unchanged (as JSON would): nothing to save.
+  same <- propose("rectangle", encode_inf(info$x), encode_inf(info$y), edit = "R")
+  expect_equal(proposal_gate(same, "CD4", "CD8", tr, ranges, editing = info)$error, "Nothing changed.")
+  # One corner moved: the other values stay exactly as stored.
+  moved <- propose("rectangle", encode_inf(info$x), list(info$y[1], tr$y$transform(1000)), edit = "R")
+  res <- proposal_gate(moved, "CD4", "CD8", tr, ranges, editing = info)
+  expect_equal(res$edit, "R")
+  expect_equal(res$gate$vertices$x, c(1234.567, Inf))
+  expect_equal(res$gate$vertices$y, c(-50, 1000))
+  # The edited gate keeps its number of points.
+  fewer <- propose("rectangle", list(1), list(1), edit = "R")
+  expect_equal(proposal_gate(fewer, "CD4", "CD8", tr, ranges, editing = info)$error, "Draw the gate first.")
+})
+
+test_that("polygons drawn on other axis settings get axis maps for the browser", {
+  g <- add_gate(cluster_gating(), "P", gate_polygon(CD4, CD8, data.frame(x = c(100, 5000, 5000), y = c(100, 100, 5000)),
+                                                     x_transform = transform_logicle(w = 0.5),
+                                                     y_transform = transform_logicle(w = 0.8)))
+  tr <- list(x = transform_logicle(w = 0.8), y = transform_logicle(w = 0.8))
+  info <- edit_start(g, "P", NULL, tr, list(x = c(0, 4.5), y = c(0, 4.5)))
+  expect_null(info$maps$y)
+  m <- info$maps$x
+  expect_equal(length(m$from), 257)
+  expect_equal(m$to, transform_logicle(w = 0.5)$transform(tr$x$inverse(m$from)))
+  # Rectangles have straight edges on any axis: no maps.
+  expect_null(axis_map(NULL, tr$x, c(0, 4.5)))
 })
 
 test_that("new quadrant gates are named in the save dialog", {
@@ -128,8 +175,7 @@ test_that("new quadrant gates are named in the save dialog", {
   shiny::testServer(app$server, {
     session$setInputs(parent = "", x = "CD4", y = "CD8", type = "quadrant", view = "", split = "sample")
     tr <- transforms()
-    session$setInputs(click = list(x = tr$x$transform(1000), y = tr$y$transform(1000)))
-    session$setInputs(save = 1)
+    session$setInputs(proposal = propose("quadrant", tr$x$transform(1000), tr$y$transform(1000)))
     session$setInputs(save_mode = "new", save_q1 = "DP", save_q2 = "CD8 SP", save_q3 = "DN", save_q4 = "CD4 SP",
                       save_confirm = 1)
     expect_equal(state$gating$gates$gate, c("DP", "CD8 SP", "DN", "CD4 SP"))
@@ -152,8 +198,10 @@ test_that("the gadget works from scratch, without any gates", {
     expect_error(output$panels, class = "shiny.silent.error")
     session$setInputs(show_panels = TRUE)
     expect_no_error(output$panels)
-    session$setInputs(brush = list(xmin = 5e4, xmax = 2e5, ymin = 1e4, ymax = 9e4))
-    session$setInputs(save = 1)
+    # Saving with nothing drawn only gives a message.
+    session$setInputs(proposal = propose("rectangle", numeric(), numeric()))
+    expect_equal(state$message, "Draw the gate first.")
+    session$setInputs(proposal = propose("rectangle", c(5e4, 2e5), c(1e4, 9e4)))
     session$setInputs(save_mode = "new", save_name = "Cells", save_confirm = 1)
     expect_equal(state$gating$gates$gate, "Cells")
     expect_equal(state$gating$populations$population, "Cells")
@@ -229,30 +277,32 @@ test_that("population navigation goes down to a gate and back up", {
   expect_equal(parent_population(""), "")
 })
 
-test_that("gate labels are HTML: positions, percentages and quadrant corners", {
+test_that("gate labels are drawn by R, with click areas from the browser", {
   skip_if_not_installed("shiny")
   skip_if_not_installed("miniUI")
   s <- cluster_samples()
   app <- gadget_app(s, cluster_gating(), max_events = 1000)
   shiny::testServer(app$server, {
     session$setInputs(parent = "Cells", x = "CD4", y = "CD8", type = "polygon", view = "", split = "sample")
-    # The plot itself carries no labels; they come as HTML.
+    # The numbers are in the plot.
     stats <- vapply(main_plot()$layers, function(l) class(l$stat)[1], character(1))
-    expect_false("StatGateFraction" %in% stats)
+    expect_true("StatGateFraction" %in% stats)
     info <- label_info()
     expect_setequal(vapply(info, `[[`, "", "gate"), c("CD4+CD8+", "CD4-CD8+", "CD4-CD8-", "CD4+CD8-"))
     dp <- Filter(function(l) l$gate == "CD4+CD8+", info)[[1]]
-    expect_equal(c(dp$xedge, dp$yedge), c("right", "top"))
+    expect_equal(c(dp$x, dp$y), c("Inf", "Inf"))
     expect_equal(dp$align, "right")
-    pct <- as.numeric(vapply(info, `[[`, "", "pct"))
+    expect_equal(dp$lines[[1]], "CD4+CD8+")
+    pct <- as.numeric(vapply(info, function(l) l$lines[[2]], ""))
     expect_equal(sum(pct), 100, tolerance = 0.5)
 
-    # Histogram labels sit above the interval.
+    # Histogram labels sit above the interval, on one line.
     session$setInputs(y = "")
     h <- label_info()
     expect_equal(vapply(h, `[[`, "", "gate"), "CD4+")
-    expect_null(h[[1]]$xedge)
+    expect_true(is.numeric(h[[1]]$x))
     expect_equal(h[[1]]$ty, "-100%")
+    expect_length(h[[1]]$lines, 1)
   })
 })
 
@@ -275,6 +325,32 @@ test_that("a gate label's menu shows its population or deletes it", {
   })
 })
 
+test_that("Edit in a label's menu replaces the gate with the moved points", {
+  skip_if_not_installed("shiny")
+  skip_if_not_installed("miniUI")
+  s <- cluster_samples()
+  app <- gadget_app(s, cluster_gating(), max_events = 1000)
+  shiny::testServer(app$server, {
+    session$setInputs(parent = "Cells", x = "CD4", y = "CD8", type = "polygon", view = "s2", split = "sample")
+    session$setInputs(label_action = list(gate = "CD4-CD8-", action = "edit"))
+    info <- state$editing
+    expect_equal(info$gate, "CD4+CD8+")
+    expect_equal(info$type, "quadrant")
+    # Unchanged: nothing to save.
+    same <- propose("quadrant", encode_inf(info$x), encode_inf(info$y), edit = info$gate)
+    session$setInputs(proposal = same)
+    expect_equal(state$message, "Nothing changed.")
+    # Moved: replacing the set, for the sample shown, is preselected.
+    moved <- propose("quadrant", info$x + 0.5, info$y, edit = info$gate)
+    session$setInputs(proposal = moved)
+    expect_equal(state$pending$edit, "CD4+CD8+")
+    session$setInputs(save_mode = "replace", save_replace = "CD4+CD8+", save_scope = "sample", save_confirm = 1)
+    v <- state$gating$vertices
+    expect_equal(nrow(v[v$gate == "CD4+CD8+" & v$sample %in% "s2", ]), 1)
+    expect_null(state$editing)
+  })
+})
+
 test_that("deleting a gate keeps the population shown", {
   g <- cluster_gating()
   # A kept path stays a choice while its gates exist.
@@ -290,8 +366,7 @@ test_that("deleting a gate keeps the population shown", {
   shiny::testServer(app$server, {
     session$setInputs(parent = "Cells > CD4-CD8+", x = "FSC_A", y = "SSC_A", type = "rectangle",
                       view = "", split = "sample")
-    session$setInputs(brush = list(xmin = 5e4, xmax = 2e5, ymin = 1e4, ymax = 9e4))
-    session$setInputs(save = 1)
+    session$setInputs(proposal = propose("rectangle", c(5e4, 2e5), c(1e4, 9e4)))
     session$setInputs(save_mode = "new", save_name = "Big", save_confirm = 1)
     expect_true("Big" %in% state$gating$gates$gate)
     session$setInputs(delete = 1)

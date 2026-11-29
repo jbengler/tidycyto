@@ -9,12 +9,17 @@
 #' * Choose the parent population and the channels, then draw: click to place
 #'   the corners of a polygon, drag to draw a rectangle, click to set the
 #'   centre of a quadrant gate, or, on a histogram (no y channel), drag to set
-#'   an interval.
-#' * **Save gate** adds the gate together with a cell type of the same name
-#'   for the path to it, so it becomes part of the gating tree. Quadrant gates
-#'   add four.
-#' * To change a gate, select it under **Gate** and draw it again: for all
-#'   samples, or under **Apply to** for one sample only (see [adjust_gate()]).
+#'   an interval. Drag a corner, centre or end to adjust it.
+#' * **Save gate** (or Enter) adds the gate together with a cell type of the
+#'   same name for the path to it, so it becomes part of the gating tree.
+#'   Quadrant gates add four. Backspace undoes, Escape clears.
+#' * Click a gate's label to show its population, edit it (drag its handles,
+#'   then save; for all samples, or for the sample shown only, see
+#'   [adjust_gate()]) or delete it.
+#'
+#' Drawing happens in the browser, which only proposes the points: R checks
+#' them, stores the gate and draws it, so every line and percentage shown
+#' comes from R.
 #'
 #' **Done** returns the samples with the updated gating attached; **Cancel**
 #' returns them unchanged. Save the gating with [write_gating()] to keep it.
@@ -185,9 +190,10 @@ parent_population <- function(parent) {
   path_label(steps$gate, steps$negate)
 }
 
-# Labels of the gates drawn on a plot, for the HTML layer: the gate, its
-# name and percentage, its position in display units (or a panel edge), and
-# how the label is anchored there.
+# Labels of the gates drawn on a plot, for the click areas over them: the
+# gate, the label's lines, its position in display units ("Inf" / "-Inf" for
+# a panel edge), and how the label is anchored there. The labels themselves
+# are drawn by R, in the plot.
 gate_label_info <- function(gating, drawn, plot, transforms, histogram) {
   if (nrow(drawn) == 0) {
     return(list())
@@ -201,22 +207,179 @@ gate_label_info <- function(gating, drawn, plot, transforms, histogram) {
     gate <- pos$gate[k]
     m <- d[[member_column(gate)]]
     pct <- if (is.null(m) || sum(d$.weight) == 0) 0 else 100 * sum(d$.weight[m]) / sum(d$.weight)
-    x_edge <- if (is.infinite(pos$x[k])) (if (pos$x[k] > 0) "right" else "left") else NULL
-    y_edge <- if (is.infinite(pos$y[k])) (if (pos$y[k] > 0) "top" else "bottom") else NULL
+    x <- pos$x[k]
+    y <- pos$y[k]
     list(
       gate = gate,
       name = gate,
-      pct = format_percent(pct),
-      x = if (is.null(x_edge)) transforms$x$transform(pos$x[k]) else 0,
-      y = if (is.null(y_edge)) y_tr$transform(pos$y[k]) else 0,
-      xedge = x_edge,
-      yedge = y_edge,
+      # As in the plot: one line on interval brackets, otherwise two.
+      lines = as.list(if (pos$type[k] == "interval") paste(gate, format_percent(pct)) else c(gate, format_percent(pct))),
+      x = encode_inf(to_display(x, transforms$x))[[1]],
+      y = encode_inf(to_display(y, y_tr))[[1]],
       # Anchor: centred on the gate, or inside the panel corner for quadrants.
-      tx = if (identical(x_edge, "right")) "calc(-100% - 4px)" else if (identical(x_edge, "left")) "4px" else "-50%",
-      ty = if (identical(y_edge, "top")) "4px" else if (identical(y_edge, "bottom")) "calc(-100% - 4px)" else if (histogram) "-100%" else "-50%",
-      align = if (identical(x_edge, "right")) "right" else if (identical(x_edge, "left")) "left" else "center"
+      tx = if (identical(x, Inf)) "calc(-100% - 4px)" else if (identical(x, -Inf)) "4px" else "-50%",
+      ty = if (identical(y, Inf)) "4px" else if (identical(y, -Inf)) "calc(-100% - 4px)" else if (histogram) "-100%" else "-50%",
+      align = if (identical(x, Inf)) "right" else if (identical(x, -Inf)) "left" else "center"
     )
   })
+}
+
+# Values to display units of an axis; infinite values (panel edges) stay.
+to_display <- function(value, transform) {
+  out <- value
+  finite <- is.finite(value)
+  out[finite] <- transform$transform(value[finite])
+  out
+}
+
+# Numbers for the browser, which has no infinite numbers in JSON: "Inf" and
+# "-Inf" mark the panel edges. Always a list, so it arrives as an array.
+encode_inf <- function(value) {
+  lapply(value, function(v) if (is.na(v)) NULL else if (is.finite(v)) v else if (v > 0) "Inf" else "-Inf")
+}
+
+# Numbers from the browser: a list or vector of numbers, "Inf" or "-Inf".
+# Anything else becomes NA.
+decode_coords <- function(value) {
+  if (is.null(value) || length(value) == 0) {
+    return(numeric())
+  }
+  vapply(value, function(v) {
+    if (is.null(v) || length(v) != 1) return(NA_real_)
+    if (is.numeric(v)) return(as.numeric(v))
+    if (identical(v, "Inf")) return(Inf)
+    if (identical(v, "-Inf")) return(-Inf)
+    NA_real_
+  }, numeric(1), USE.NAMES = FALSE)
+}
+
+# Display ranges of the plot shown, in display units.
+plot_ranges <- function(plot, transforms, histogram) {
+  list(
+    x = transforms$x$transform(plot$tidyplot$limits_x),
+    y = if (histogram) c(0, histogram_gate_top) else transforms$y$transform(plot$tidyplot$limits_y)
+  )
+}
+
+# A polygon's edges are straight in the axes the gate was drawn on. When the
+# axis shown differs (say, w was changed since), the browser bends the edges
+# the same way, with this lookup table from display units of the plot to
+# those of the gate. NULL when the two are the same.
+axis_map <- function(gate_transform, plot_transform, range, n = 257) {
+  if (is.null(gate_transform) || isTRUE(all.equal(transform_to_row(gate_transform, ""), transform_to_row(plot_transform, "")))) {
+    return(NULL)
+  }
+  span <- diff(range)
+  grid <- seq(range[1] - 0.25 * span, range[2] + 0.25 * span, length.out = n)
+  list(from = grid, to = gate_transform$transform(plot_transform$inverse(grid)))
+}
+
+# What the browser needs to edit a gate: its shape in display units of the
+# plot shown (the sample's own shape when one sample is shown), and the stored
+# vertices, to keep points that were not moved exactly as they are.
+edit_start <- function(gating, gate, sample, transforms, ranges) {
+  def <- gate_definition(gating, gate, sample %||% NA_character_)
+  row <- def$row
+  v <- def$vertices
+  interval <- row$type == "interval"
+  maps <- if (row$type == "polygon") {
+    list(
+      x = axis_map(transform_from_row(row, "x_"), transforms$x, ranges$x),
+      y = axis_map(transform_from_row(row, "y_"), transforms$y, ranges$y)
+    )
+  }
+  list(
+    gate = row$gate_set,
+    type = row$type,
+    x = to_display(v$x, transforms$x),
+    y = if (interval) NULL else to_display(v$y, transforms$y),
+    stored = v,
+    maps = maps
+  )
+}
+
+# Checks a gate proposed by the browser and turns it into a gate in data
+# units. The browser only suggests points (in display units of the plot);
+# what is stored is decided here. Returns list(gate, edit), or list(error,
+# level) when the proposal is not accepted.
+#
+# For an edit (`editing` from edit_start()), points that were not moved keep
+# their stored values exactly, edges of the plot (infinite values) can't be
+# moved, and the shape keeps its number of points.
+proposal_gate <- function(proposal, x, y, transforms, ranges, editing = NULL) {
+  fail <- function(text, level = "warning") list(error = text, level = level)
+  histogram <- is.null(y)
+  type <- proposal$type
+  allowed <- if (histogram) "interval" else c("polygon", "rectangle", "quadrant")
+  if (!is.character(type) || length(type) != 1 || !type %in% allowed) {
+    return(fail("This gate type doesn't fit the plot."))
+  }
+  edit <- proposal$edit
+  if (is.null(edit)) {
+    editing <- NULL
+  } else if (is.null(editing) || !identical(edit, editing$gate) || !identical(type, editing$type)) {
+    return(fail("The gate being edited has changed; click its label and choose Edit again."))
+  }
+  px <- decode_coords(proposal$x)
+  py <- if (histogram) rep(NA_real_, length(px)) else decode_coords(proposal$y)
+  n <- length(px)
+  if (n == 0) {
+    return(fail("Draw the gate first."))
+  }
+  need <- switch(type, polygon = 3, rectangle = 2, quadrant = 1, interval = 2)
+  if (n < need || (type != "polygon" && n != need)) {
+    return(fail(if (type == "polygon") "A polygon needs at least 3 corners." else "Draw the gate first."))
+  }
+  if (!histogram && length(py) != n || anyNA(px) || (!histogram && anyNA(py)) ||
+      (!is.null(editing) && n != length(editing$x))) {
+    return(fail("The drawn points are not valid."))
+  }
+  # Infinite values (panel edges) only where the edited gate has them.
+  edges_ok <- function(v, stored) {
+    ok <- !is.infinite(v)
+    if (!is.null(stored)) ok <- ok | (is.infinite(v) & v == stored)
+    all(ok)
+  }
+  on_plot <- function(v, r) {
+    span <- diff(r)
+    all(!is.finite(v) | (v >= r[1] - 0.1 * span & v <= r[2] + 0.1 * span))
+  }
+  if (!edges_ok(px, editing$x) || !on_plot(px, ranges$x) ||
+      (!histogram && (!edges_ok(py, editing$y) || !on_plot(py, ranges$y)))) {
+    return(fail("The points must lie on the plot."))
+  }
+  to_data <- function(v, stored_display, stored, transform, r) {
+    out <- v
+    finite <- is.finite(v)
+    out[finite] <- display_to_data(v[finite], transform)
+    if (!is.null(stored)) {
+      keep <- (is.infinite(v) & v == stored_display) |
+        (is.finite(v) & is.finite(stored_display) & abs(v - stored_display) <= 1e-6 * diff(r))
+      keep[is.na(keep)] <- FALSE
+      out[keep] <- stored[keep]
+    }
+    out
+  }
+  dx <- to_data(px, editing$x, editing$stored$x, transforms$x, ranges$x)
+  dy <- if (histogram) NULL else to_data(py, editing$y, editing$stored$y, transforms$y, ranges$y)
+  if (!is.null(editing) && identical(dx, editing$stored$x) && (histogram || identical(dy, editing$stored$y))) {
+    return(fail("Nothing changed.", "message"))
+  }
+  gate <- rlang::try_fetch(
+    switch(type,
+      polygon = ,
+      quadrant = draft_gate(type, x, y, points = data.frame(x = dx, y = dy),
+                            x_transform = transforms$x, y_transform = transforms$y),
+      rectangle = draft_gate(type, x, y, brush = list(xmin = min(dx), xmax = max(dx), ymin = min(dy), ymax = max(dy)),
+                             x_transform = transforms$x, y_transform = transforms$y),
+      interval = draft_gate(type, x, NULL, brush = list(xmin = min(dx), xmax = max(dx)), x_transform = transforms$x)
+    ),
+    error = function(e) e
+  )
+  if (inherits(gate, "error")) {
+    return(fail(paste("Gate not saved:", cli::ansi_strip(conditionMessage(gate)))))
+  }
+  list(gate = gate, edit = edit)
 }
 
 # Cell types that use a gate (or any gate of its quadrant set).
@@ -245,166 +408,366 @@ emphasize_gates <- function(plot, linewidth = 0.9, colour = gate_colour) {
 
 # Gadget ----------------------------------------------------------------------------------
 
-# The drawing overlay. Corner points are drawn in the browser the moment you
-# click, before R answers; R then sends the confirmed points.
-overlay_js <- "
+# The browser's part of the gadget. It only helps to point: it draws and edits
+# a proposed gate over the plot (dashed, with handles), and sends the points
+# to R when the gate is saved. R checks them (proposal_gate()), stores the
+# gate and draws it; the browser never changes the gating, and every number
+# shown comes from R. Positions are in display units of the plot, mapped to
+# pixels with Shiny's description of the plot ('shiny:value' event).
+#
+# Gate labels are drawn by R; the browser lays invisible click areas over
+# them, for a small menu.
+gadget_js <- r"---(
 (function() {
   var ns = 'http://www.w3.org/2000/svg';
-  var colour = '#D55E00';
-  var tc = { pts: [] };
+  var ink = '#1a5fb4';
+  var cm = null, labels = [];
+  // The proposed gate: points in display units; `edit` names the gate being
+  // edited (null when drawing a new one), `type` its type.
+  var tc = { type: null, edit: null, pts: [], history: [], maps: null };
+  var drag = null;
 
-  function svgLayer() {
-    var host = document.getElementById('main');
-    if (!host) return null;
-    var svg = host.querySelector('svg.tc-overlay');
-    if (!svg) {
-      svg = document.createElementNS(ns, 'svg');
-      svg.setAttribute('class', 'tc-overlay');
-      svg.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:10;';
-      host.style.position = 'relative';
-      host.appendChild(svg);
-    }
-    return svg;
+  function host() { return document.getElementById('main'); }
+  function image() { var h = host(); return h ? h.querySelector('img') : null; }
+
+  // The plot panel in CSS pixels of the image, and the image's place in #main.
+  function geom() {
+    var im = image();
+    if (!cm || !im || !cm.panels || cm.panels.length !== 1) return null;
+    var r = im.getBoundingClientRect(), hr = host().getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    var p = cm.panels[0], sx = r.width / cm.dims.width, sy = r.height / cm.dims.height;
+    return { d: p.domain, left: p.range.left * sx, right: p.range.right * sx,
+             top: p.range.top * sy, bottom: p.range.bottom * sy,
+             ox: r.left - hr.left, oy: r.top - hr.top, w: r.width, h: r.height };
   }
+  function clamp(v, a, b) { return Math.min(Math.max(v, Math.min(a, b)), Math.max(a, b)); }
+  function toPx(g, x, y) {
+    var d = g.d;
+    var px = x === Infinity ? g.right : x === -Infinity ? g.left :
+      g.left + (x - d.left) / (d.right - d.left) * (g.right - g.left);
+    var py = y === Infinity ? g.top : y === -Infinity ? g.bottom :
+      g.bottom + (y - d.bottom) / (d.top - d.bottom) * (g.top - g.bottom);
+    return { x: clamp(px, g.left, g.right), y: clamp(py, g.top, g.bottom) };
+  }
+  function toUnits(g, px, py) {
+    var d = g.d;
+    px = clamp(px, g.left, g.right);
+    py = clamp(py, g.top, g.bottom);
+    return { x: d.left + (px - g.left) / (g.right - g.left) * (d.right - d.left),
+             y: d.bottom + (py - g.bottom) / (g.top - g.bottom) * (d.top - d.bottom) };
+  }
+  function num(v) {
+    if (v === 'Inf') return Infinity;
+    if (v === '-Inf') return -Infinity;
+    return (v === null || v === undefined) ? NaN : Number(v);
+  }
+  function enc(v) { return v === Infinity ? 'Inf' : v === -Infinity ? '-Inf' : v; }
+  function fin(v) { return isFinite(v); }
+  // The gate type: the edited gate's, or the one chosen. (Shiny rebuilds the
+  // radio buttons when their choices change, without a change event, so the
+  // choice is read each time.)
+  function type() { return tc.edit !== null ? tc.type : $('input[name=type]:checked').val(); }
+
+  // Piecewise linear lookup (axis maps from R), extended linearly at the ends.
+  function interp(xs, ys, v) {
+    var n = xs.length, lo = 0, hi = n - 1;
+    if (v <= xs[0]) { hi = 1; } else if (v >= xs[n - 1]) { lo = n - 2; } else {
+      while (hi - lo > 1) { var m = (lo + hi) >> 1; if (xs[m] <= v) lo = m; else hi = m; }
+    }
+    return ys[lo] + (v - xs[lo]) * (ys[hi] - ys[lo]) / (xs[hi] - xs[lo]);
+  }
+  // An edge, straight in the axes the gate was drawn on (see axis_map()).
+  function edge(a, b) {
+    var m = tc.maps || {};
+    if (!m.x && !m.y) return [a, b];
+    function f(map, v, back) { return map ? (back ? interp(map.to, map.from, v) : interp(map.from, map.to, v)) : v; }
+    var ga = { x: f(m.x, a.x), y: f(m.y, a.y) }, gb = { x: f(m.x, b.x), y: f(m.y, b.y) }, out = [];
+    for (var i = 0; i <= 32; i++) {
+      var t = i / 32;
+      out.push({ x: f(m.x, ga.x + t * (gb.x - ga.x), true), y: f(m.y, ga.y + t * (gb.y - ga.y), true) });
+    }
+    return out;
+  }
+
+  // The proposed gate as lines, a filled area and handles, in display units.
+  function shape() {
+    var pts = tc.pts, t = type(), s = { paths: [], fill: null, band: null, handles: [] };
+    if (!pts.length) return s;
+    if (t === 'polygon') {
+      var k = pts.length, ring = [pts[0]];
+      for (var i = 0; i < (k >= 3 ? k : k - 1); i++) ring = ring.concat(edge(pts[i], pts[(i + 1) % k]).slice(1));
+      s.paths.push(ring);
+      if (k >= 3) s.fill = ring;
+      pts.forEach(function(p) { s.handles.push({ at: p, set: function(u) { p.x = u.x; p.y = u.y; } }); });
+    } else if (t === 'rectangle' && pts.length === 2) {
+      var corners = [[0, 0], [1, 0], [1, 1], [0, 1]];
+      var box = corners.map(function(c) { return { x: pts[c[0]].x, y: pts[c[1]].y }; });
+      box.push(box[0]);
+      s.paths.push(box);
+      s.fill = box;
+      corners.forEach(function(c) {
+        var i = c[0], j = c[1];
+        if (!fin(pts[i].x) && !fin(pts[j].y)) return;
+        s.handles.push({ at: { x: pts[i].x, y: pts[j].y }, set: function(u) {
+          if (fin(pts[i].x)) pts[i].x = u.x;
+          if (fin(pts[j].y)) pts[j].y = u.y;
+        } });
+      });
+    } else if (t === 'quadrant') {
+      var q = pts[0];
+      s.paths.push([{ x: q.x, y: -Infinity }, { x: q.x, y: Infinity }]);
+      s.paths.push([{ x: -Infinity, y: q.y }, { x: Infinity, y: q.y }]);
+      s.handles.push({ at: q, set: function(u) { q.x = u.x; q.y = u.y; } });
+    } else if (t === 'interval' && pts.length === 2) {
+      // The bracket R draws above the histogram (y in % of max).
+      s.paths.push([{ x: pts[0].x, y: 108 }, { x: pts[1].x, y: 108 }]);
+      s.band = [pts[0].x, pts[1].x];
+      pts.forEach(function(p) {
+        if (!fin(p.x)) return;
+        s.paths.push([{ x: p.x, y: 104 }, { x: p.x, y: 112 }]);
+        s.handles.push({ at: { x: p.x, y: 108 }, set: function(u) { p.x = u.x; } });
+      });
+    }
+    return s;
+  }
+
   function el(name, attrs) {
     var e = document.createElementNS(ns, name);
     for (var k in attrs) e.setAttribute(k, attrs[k]);
     return e;
   }
-  function mode() { return $('input[name=type]:checked').val(); }
+  function remember() { tc.history.push(tc.pts.map(function(p) { return { x: p.x, y: p.y }; })); }
 
-  function draw() {
-    var svg = svgLayer();
-    if (!svg) return;
+  function render() {
+    var h = host(), g = geom();
+    if (!h) return;
+    var svg = h.querySelector('svg.tc-overlay');
+    if (!svg) {
+      svg = el('svg', { 'class': 'tc-overlay' });
+      h.style.position = 'relative';
+      h.appendChild(svg);
+    }
     while (svg.firstChild) svg.removeChild(svg.firstChild);
-    var pts = tc.pts, m = mode();
-    if (m === 'quadrant' && pts.length > 0) {
-      var p = pts[pts.length - 1];
-      svg.appendChild(el('line', { x1: p.x, y1: 0, x2: p.x, y2: '100%', stroke: colour, 'stroke-width': 1.5 }));
-      svg.appendChild(el('line', { x1: 0, y1: p.y, x2: '100%', y2: p.y, stroke: colour, 'stroke-width': 1.5 }));
-      return;
+    if (!g) return;
+    svg.style.cssText = 'position:absolute;pointer-events:none;z-index:25;left:' + g.ox + 'px;top:' + g.oy +
+      'px;width:' + g.w + 'px;height:' + g.h + 'px;';
+    var s = shape();
+    function points(ring) {
+      return ring.map(function(p) { var q = toPx(g, p.x, p.y); return q.x + ',' + q.y; }).join(' ');
     }
-    if (m === 'polygon') {
-      if (pts.length > 1) {
-        var closed = pts.length >= 3;
-        svg.appendChild(el(closed ? 'polygon' : 'polyline', {
-          points: pts.map(function(p) { return p.x + ',' + p.y; }).join(' '),
-          fill: closed ? 'rgba(213, 94, 0, 0.08)' : 'none', stroke: colour, 'stroke-width': 1.5 }));
-      }
-      pts.forEach(function(p) { svg.appendChild(el('circle', { cx: p.x, cy: p.y, r: 3.5, fill: colour })); });
+    if (s.band) {
+      var a = toPx(g, s.band[0], 0).x, b = toPx(g, s.band[1], 0).x;
+      svg.appendChild(el('rect', { x: Math.min(a, b), y: g.top, width: Math.abs(b - a), height: g.bottom - g.top,
+                                   fill: 'rgba(26, 95, 180, 0.08)' }));
     }
-  }
-
-  // Draw a corner immediately; R confirms it (or drops clicks outside the panel).
-  $(document).on('click', '#main img', function(e) {
-    var m = mode();
-    if (m !== 'polygon' && m !== 'quadrant') return;
-    var r = e.target.getBoundingClientRect();
-    var p = { x: e.clientX - r.left, y: e.clientY - r.top };
-    if (m === 'quadrant') tc.pts = [p]; else tc.pts.push(p);
-    draw();
-  });
-
-  Shiny.addCustomMessageHandler('tc_overlay', function(msg) {
-    var pts = msg.points || [];
-    // Answers to clicks confirm points; corners clicked since then, which R
-    // hasn't seen yet, are kept. Undo, Clear and Save replace the points.
-    if (msg.confirm && tc.pts.length > pts.length) pts = pts.concat(tc.pts.slice(pts.length));
-    tc.pts = pts;
-    draw();
-  });
-  $(document).on('change', 'input[name=type]', draw);
-})();
-"
-
-# Gate labels as HTML links over the plot: hover shows a hand, a click opens a
-# small menu. Positions come in display units; Shiny's description of the
-# plot (sent with every plot, in the 'shiny:value' event) maps them to pixels.
-labels_js <- "
-(function() {
-  var cm = null, labels = [];
-
-  function toCss(img, xd, yd, xedge, yedge) {
-    var p = cm.panels[0], d = p.domain, r = p.range;
-    var sx = img.getBoundingClientRect().width / cm.dims.width;
-    var sy = img.getBoundingClientRect().height / cm.dims.height;
-    var px = xedge === 'right' ? r.right : xedge === 'left' ? r.left :
-      r.left + (xd - d.left) / (d.right - d.left) * (r.right - r.left);
-    var py = yedge === 'top' ? r.top : yedge === 'bottom' ? r.bottom :
-      r.bottom + (yd - d.bottom) / (d.top - d.bottom) * (r.top - r.bottom);
-    return { x: px * sx, y: py * sy };
-  }
-
-  function closeMenu() { $('.tc-menu').remove(); }
-
-  function draw() {
-    var host = document.getElementById('main');
-    if (!host) return;
-    $(host).find('.tc-label').remove();
-    closeMenu();
-    var img = host.querySelector('img');
-    if (!cm || !img || !cm.panels || cm.panels.length !== 1) return;
-    host.style.position = 'relative';
-    labels.forEach(function(l) {
-      var pos = toCss(img, l.x, l.y, l.xedge, l.yedge);
-      var el = $('<div class=\"tc-label\" title=\"Click for options\"></div>');
-      el.append($('<span class=\"tc-name\"></span>').text(l.name));
-      el.append($('<br>'));
-      el.append($('<span></span>').text(l.pct));
-      el.css({ left: pos.x + 'px', top: pos.y + 'px', transform: 'translate(' + l.tx + ', ' + l.ty + ')',
-               'text-align': l.align });
-      el.data('gate', l.gate).data('name', l.name);
-      // Handled on the label itself: Shiny listens on the plot's container,
-      // so stopping the event later, at the document, would be too late.
-      el.on('mousedown mouseup dblclick', function(e) { e.stopPropagation(); });
-      el.on('click', function(e) { e.stopPropagation(); openMenu(el, e); });
-      $(host).append(el);
+    if (s.fill) svg.appendChild(el('polygon', { points: points(s.fill), fill: 'rgba(26, 95, 180, 0.08)', stroke: 'none' }));
+    s.paths.forEach(function(ring) {
+      svg.appendChild(el('polyline', { points: points(ring), fill: 'none', stroke: ink, 'stroke-width': 1.5,
+                                       'stroke-dasharray': '5 3' }));
+    });
+    s.handles.forEach(function(hd) {
+      var q = toPx(g, hd.at.x, hd.at.y);
+      var c = el('circle', { cx: q.x, cy: q.y, r: 5, fill: 'white', stroke: ink, 'stroke-width': 1.5 });
+      c.style.pointerEvents = 'all';
+      c.style.cursor = 'move';
+      c.addEventListener('mousedown', function(e) {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        remember();
+        drag = { set: hd.set };
+      });
+      svg.appendChild(c);
     });
   }
 
-  function openMenu(label, e) {
+  function mouse(e) {
+    var g = geom(), im = image();
+    if (!g || !im) return null;
+    var r = im.getBoundingClientRect();
+    return { g: g, px: e.clientX - r.left, py: e.clientY - r.top };
+  }
+
+  // Drawing: polygon corners are placed on press and can be dragged before
+  // letting go; rectangles and intervals are dragged out; a quadrant's centre
+  // follows the mouse. While editing, only the handles move the gate.
+  $(document).on('mousedown', '#main img', function(e) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    var m = mouse(e);
+    if (!m) return;
+    var u = toUnits(m.g, m.px, m.py), t = type();
+    if (t === 'quadrant') {
+      remember();
+      tc.pts = [u];
+      drag = { set: function(v) { tc.pts[0].x = v.x; tc.pts[0].y = v.y; } };
+    } else if (tc.edit !== null) {
+      return;
+    } else if (t === 'polygon') {
+      remember();
+      var p = { x: u.x, y: u.y };
+      tc.pts.push(p);
+      drag = { set: function(v) { p.x = v.x; p.y = v.y; } };
+    } else if (t === 'rectangle' || t === 'interval') {
+      remember();
+      tc.pts = [{ x: u.x, y: u.y }, { x: u.x, y: u.y }];
+      drag = { start: m, tiny: true, set: function(v) { tc.pts[1].x = v.x; tc.pts[1].y = v.y; } };
+    }
+    render();
+  });
+  $(document).on('mousemove', function(e) {
+    if (!drag) return;
+    var m = mouse(e);
+    if (!m) return;
+    if (drag.start && Math.abs(m.px - drag.start.px) + Math.abs(m.py - drag.start.py) > 4) drag.tiny = false;
+    drag.set(toUnits(m.g, m.px, m.py));
+    render();
+  });
+  $(document).on('mouseup', function() {
+    // A click without dragging draws no rectangle or interval.
+    if (drag && drag.start && drag.tiny) { tc.pts = tc.history.pop() || []; render(); }
+    drag = null;
+  });
+
+  function reset() { tc.edit = null; tc.type = null; tc.pts = []; tc.history = []; tc.maps = null; drag = null; render(); }
+  function undo() { if (tc.history.length) { tc.pts = tc.history.pop(); render(); } }
+  function propose() {
+    var t = type();
+    Shiny.setInputValue('proposal', {
+      type: t, edit: tc.edit,
+      x: tc.pts.map(function(p) { return enc(p.x); }),
+      y: t === 'interval' ? [] : tc.pts.map(function(p) { return enc(p.y); })
+    }, { priority: 'event' });
+  }
+  $(document).on('click', '#save', propose);
+  $(document).on('click', '#undo', undo);
+  $(document).on('click', '#clear', reset);
+  // Another type starts a new drawing; the edited gate's own type (set by R
+  // when editing starts) keeps it.
+  $(document).on('change', 'input[name=type]', function() {
+    var v = $('input[name=type]:checked').val();
+    if (!(tc.edit !== null && v === tc.type)) reset();
+  });
+
+  // Keys: Enter confirms an open dialog and Escape closes it. Otherwise Enter
+  // saves, Backspace undoes and Escape clears, unless you are typing or
+  // choosing in a field. Caught before miniUI, whose title bar would take
+  // Escape as Cancel and close the gadget.
+  window.addEventListener('keydown', function(e) {
+    if ($('.modal:visible').length) {
+      if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') {
+        e.preventDefault();
+        e.stopPropagation();
+        // Text fields reach R only after a pause in typing; send them now.
+        $('.modal input[type=text]').each(function() { if (this.id) Shiny.setInputValue(this.id, this.value); });
+        $('.modal .tc-confirm:visible').click();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        $('.modal').modal('hide');
+      }
+      return;
+    }
+    var actions = { Enter: propose, Backspace: undo, Escape: reset };
+    if (!actions[e.key]) return;
+    var t = $(e.target);
+    if (t.is('textarea, select, button, [contenteditable], input:not([type=radio]):not([type=checkbox])') ||
+        t.closest('.selectize-control').length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    actions[e.key]();
+  }, true);
+  // Escape in a field (say, an open dropdown) reaches the field, but not
+  // miniUI's handler on the document.
+  $(function() {
+    document.body.addEventListener('keydown', function(e) { if (e.key === 'Escape') e.stopPropagation(); });
+  });
+  // A dialog's first name field takes the focus, ready for typing (not a
+  // dropdown, which would open).
+  $(document).on('shown.bs.modal', '.modal', function() {
+    $(this).find('input[type=text]:visible').filter(function() {
+      return !$(this).closest('.selectize-control').length;
+    }).first().focus().select();
+  });
+
+  Shiny.addCustomMessageHandler('tc_draw', function(msg) {
+    if (msg.action !== 'edit') { reset(); return; }
+    var xs = msg.x || [], ys = msg.y || [];
+    tc.type = msg.type;
+    tc.edit = msg.gate;
+    tc.maps = msg.maps || null;
+    tc.history = [];
+    tc.pts = xs.map(function(x, i) { return { x: num(x), y: ys.length ? num(ys[i]) : NaN }; });
+    render();
+  });
+
+  // Click areas over R's gate labels, with a menu.
+  function closeMenu() { $('.tc-menu').remove(); }
+  function drawLabels() {
+    var h = host();
+    if (!h) return;
+    $(h).find('.tc-hot').remove();
     closeMenu();
-    var host = $('#main');
-    var gate = label.data('gate');
-    var menu = $('<div class=\"tc-menu\"></div>');
-    menu.append($('<div class=\"tc-menu-title\"></div>').text(label.data('name')));
-    [['show', 'Show this population'], ['delete', 'Delete\\u2026']].forEach(function(a) {
-      $('<div class=\"tc-menu-item\"></div>').text(a[1]).on('click', function(ev) {
+    var g = geom();
+    if (!g) return;
+    labels.forEach(function(l) {
+      var q = toPx(g, num(l.x), num(l.y));
+      var area = $('<div class="tc-hot" title="Click for options"></div>');
+      (l.lines || []).forEach(function(line, i) {
+        if (i) area.append('<br>');
+        area.append($('<span></span>').text(line));
+      });
+      area.css({ left: (g.ox + q.x) + 'px', top: (g.oy + q.y) + 'px',
+                 transform: 'translate(' + l.tx + ', ' + l.ty + ')', 'text-align': l.align });
+      area.on('mousedown mouseup dblclick', function(e) { e.stopPropagation(); });
+      area.on('click', function(e) { e.stopPropagation(); openMenu(l, e); });
+      $(h).append(area);
+    });
+  }
+  function openMenu(l, e) {
+    closeMenu();
+    var h = $('#main');
+    var menu = $('<div class="tc-menu"></div>');
+    menu.append($('<div class="tc-menu-title"></div>').text(l.name));
+    [['show', 'Show this population'], ['edit', 'Edit'], ['delete', 'Delete\u2026']].forEach(function(a) {
+      $('<div class="tc-menu-item"></div>').text(a[1]).on('click', function(ev) {
         ev.stopPropagation();
-        Shiny.setInputValue('label_action', { gate: gate, action: a[0] }, { priority: 'event' });
+        Shiny.setInputValue('label_action', { gate: l.gate, action: a[0] }, { priority: 'event' });
         closeMenu();
       }).appendTo(menu);
     });
-    var hostBox = host[0].getBoundingClientRect();
-    menu.css({ left: (e.clientX - hostBox.left + 6) + 'px', top: (e.clientY - hostBox.top + 6) + 'px' });
-    // Clicks in the menu must not reach the plot either.
+    var box = h[0].getBoundingClientRect();
+    menu.css({ left: (e.clientX - box.left + 6) + 'px', top: (e.clientY - box.top + 6) + 'px' });
     menu.on('mousedown mouseup click dblclick', function(ev) { ev.stopPropagation(); });
-    host.append(menu);
+    h.append(menu);
   }
   $(document).on('click', function(e) {
-    if (!$(e.target).closest('.tc-menu, .tc-label').length) closeMenu();
+    if (!$(e.target).closest('.tc-menu, .tc-hot').length) closeMenu();
   });
+  Shiny.addCustomMessageHandler('tc_labels', function(msg) { labels = msg.labels || []; drawLabels(); });
 
+  function redraw() { render(); drawLabels(); }
   $(document).on('shiny:value', function(e) {
-    if (e.name === 'main') { cm = e.value.coordmap; setTimeout(draw, 0); }
+    if (e.name === 'main') { cm = e.value.coordmap; setTimeout(redraw, 50); }
   });
-  $(window).on('resize', function() { setTimeout(draw, 50); });
-  Shiny.addCustomMessageHandler('tc_labels', function(msg) { labels = msg.labels || []; draw(); });
+  $(window).on('resize', function() { setTimeout(redraw, 50); });
 })();
-"
+)---"
 
-# Styles of the HTML gate labels and their menu.
-labels_css <- "
-  .tc-label { position: absolute; z-index: 20; cursor: pointer; white-space: nowrap;
-    font-size: 12px; line-height: 1.15; padding: 1px 4px; border-radius: 3px;
-    color: #1a5fb4; background: rgba(255, 255, 255, 0.75); }
-  .tc-label:hover { background: #ffffff; box-shadow: 0 0 0 1.5px #1a5fb4; }
-  .tc-label .tc-name { text-decoration: underline; text-decoration-color: rgba(26, 95, 180, 0.5); }
+# Styles of the click areas over the gate labels, their menu, and the plot.
+gadget_css <- "
+  .tc-hot { position: absolute; z-index: 20; cursor: pointer; white-space: nowrap; color: transparent;
+    font-family: Helvetica, Arial, sans-serif; font-size: 11px; line-height: 0.95; padding: 2px 3px;
+    border-radius: 2px; user-select: none; }
+  .tc-hot:hover { box-shadow: 0 0 0 1.5px #1a5fb4; }
   .tc-menu { position: absolute; z-index: 30; background: white; border: 1px solid #ccc;
     border-radius: 4px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2); font-size: 13px; min-width: 170px; }
   .tc-menu-title { padding: 5px 10px; font-weight: bold; border-bottom: 1px solid #eee; }
   .tc-menu-item { padding: 5px 10px; cursor: pointer; }
   .tc-menu-item:hover { background: #e8f0fb; }
+  #main img { cursor: crosshair; }
+  .tc-hint { color: #777; font-size: 90%; margin: 2px 0 8px 0; }
 "
 
 # A section that is collapsed until its summary line is clicked.
@@ -437,44 +800,15 @@ gadget_app <- function(data, gating, max_events) {
   default_x <- if ("FSC_A" %in% channels) "FSC_A" else channels[1]
   default_y <- if ("SSC_A" %in% channels) "SSC_A" else channels[2]
   heading <- function(text) shiny::h5(text, style = "margin-top: 0; font-weight: bold;")
-  small_button <- function(id, label) {
-    shiny::actionButton(id, label, width = "100%", class = "btn-sm", style = "padding: 4px 2px;")
+  # A plain button, not a Shiny input: the browser handles it.
+  browser_button <- function(id, label, class, style = "") {
+    shiny::tags$button(id = id, type = "button", class = paste("btn", class), style = paste("width: 100%;", style), label)
   }
 
   ui <- miniUI::miniPage(
     shiny::tags$head(
-      shiny::tags$script(shiny::HTML(overlay_js)),
-      shiny::tags$script(shiny::HTML(labels_js)),
-      shiny::tags$style(shiny::HTML(labels_css)),
-      # Enter confirms the open dialog; with no dialog open, Enter opens Save
-      # gate, Backspace undoes the last point and Escape clears the drawing.
-      # The dialog's first text field takes the focus, ready for a name.
-      shiny::tags$script(shiny::HTML(
-        "$(document).on('keydown', '.modal', function(e) {
-           if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') {
-             e.preventDefault();
-             // Text fields reach R only after a pause in typing; send them now,
-             // so a name typed just before Enter is not lost.
-             $('.modal input[type=text]').each(function() {
-               if (this.id) Shiny.setInputValue(this.id, this.value);
-             });
-             $('.modal .tc-confirm:visible').click();
-           }
-         });
-         $(document).on('keydown', function(e) {
-           var buttons = { Enter: '#save', Backspace: '#undo', Escape: '#clear' };
-           if (!buttons[e.key] || $('.modal:visible').length) return;
-           // Not while typing or choosing in a field.
-           var t = $(e.target);
-           if (t.is('textarea, select, button, [contenteditable], input:not([type=radio]):not([type=checkbox])') ||
-               t.closest('.selectize-control').length) return;
-           e.preventDefault();
-           $(buttons[e.key]).click();
-         });
-         $(document).on('shown.bs.modal', '.modal', function() {
-           $(this).find('input[type=text]:visible').first().focus().select();
-         });"
-      )),
+      shiny::tags$script(shiny::HTML(gadget_js)),
+      shiny::tags$style(shiny::HTML(gadget_css)),
       # Compact controls, so the columns fit without scrolling.
       shiny::tags$style(shiny::HTML(
         ".form-group { margin-bottom: 8px; } .control-label { margin-bottom: 2px; }
@@ -526,11 +860,10 @@ gadget_app <- function(data, gating, max_events) {
           ),
           shiny::conditionalPanel(
             "!input.show_panels",
-            shiny::plotOutput(
-              # Fill the window below the top bar; the panel itself is square.
-              "main", height = "calc(100vh - 150px)", click = "click",
-              brush = shiny::brushOpts("brush", resetOnNew = TRUE, delay = 300, delayType = "debounce")
-            )
+            # Drawing happens in the browser (gadget_js), so the plot itself
+            # takes no clicks. Fill the window below the top bar; the panel
+            # itself is square.
+            shiny::plotOutput("main", height = "calc(100vh - 150px)")
           ),
           shiny::conditionalPanel(
             "input.show_panels",
@@ -543,16 +876,17 @@ gadget_app <- function(data, gating, max_events) {
           style = "padding-left: 14px; overflow-y: auto; height: 100%; font-size: 90%;",
           heading("Gating"),
           shiny::radioButtons("type", "Type", choices = c("polygon", "rectangle", "quadrant"), inline = TRUE),
+          shiny::div(class = "tc-hint", shiny::textOutput("hint", inline = TRUE), shiny::br(),
+                     "Enter saves \u00b7 Backspace undoes \u00b7 Esc clears"),
+          # Undo, Clear and Save are handled in the browser (gadget_js).
           shiny::fluidRow(
-            shiny::column(6, small_button("undo", "Undo")),
-            shiny::column(6, small_button("clear", "Clear"))
+            shiny::column(6, browser_button("undo", "Undo", "btn-default btn-sm", "padding: 4px 2px;")),
+            shiny::column(6, browser_button("clear", "Clear", "btn-default btn-sm", "padding: 4px 2px;"))
           ),
           shiny::br(),
-          shiny::actionButton("save", "Save gate\u2026", class = "btn-primary", width = "100%"),
+          browser_button("save", "Save gate\u2026", "btn-primary"),
           shiny::br(), shiny::br(),
-          shiny::actionButton("delete", "Delete gate\u2026", width = "100%"),
-          shiny::hr(),
-          shiny::verbatimTextOutput("status")
+          shiny::actionButton("delete", "Delete gate\u2026", width = "100%")
         )
       )
     )
@@ -561,13 +895,20 @@ gadget_app <- function(data, gating, max_events) {
   server <- function(input, output, session) {
     state <- shiny::reactiveValues(
       gating = gating,
-      points = data.frame(x = numeric(), y = numeric()),
-      css = list(),
-      brush = NULL,
+      # The gate being edited (edit_start()), and the checked gate waiting in
+      # the save dialog (proposal_gate()).
+      editing = NULL,
+      pending = NULL,
       keep = character(),
-      message = "Choose a parent population and channels, then draw."
+      message = NULL
     )
     histogram <- shiny::reactive(identical(input$y, ""))
+
+    # Messages appear briefly; the last one is kept for tests.
+    notify <- function(text, type = c("message", "warning", "error")) {
+      state$message <- text
+      shiny::showNotification(text, type = match.arg(type), duration = 4)
+    }
 
     # The sample shown, or NULL when all samples are pooled.
     view_sample <- shiny::reactive(if (identical(input$view, "")) NULL else input$view)
@@ -587,13 +928,19 @@ gadget_app <- function(data, gating, max_events) {
       ))
     }
 
-    # Plots depend on the gating, view and channels, not on drawing: clicks
-    # never redraw them.
-    # In the large plot, labels are HTML links (see labels_js), not drawn.
-    main_plot <- shiny::reactive(cells_plot(view_data(), labels = FALSE))
+    # Plots depend on the gating, view and channels, not on drawing, which
+    # happens in the browser.
+    main_plot <- shiny::reactive(cells_plot(view_data()))
 
-    # Gate labels for the HTML layer: positions in display units, names and
-    # percentages of the plotted events (each sample counting equally).
+    # Axis transforms and ranges of the plot shown, in which the browser's
+    # points come.
+    transforms <- shiny::reactive({
+      p <- main_plot()
+      list(x = p$tidyplot$transform_x, y = p$tidyplot$transform_y %||% linear_transform())
+    })
+    ranges <- shiny::reactive(plot_ranges(main_plot(), transforms(), histogram()))
+
+    # Click areas over the gate labels (drawn by R in the plot).
     label_info <- shiny::reactive({
       p <- main_plot()
       steps <- parse_parent(input$parent)
@@ -604,55 +951,39 @@ gadget_app <- function(data, gating, max_events) {
       session$sendCustomMessage("tc_labels", list(labels = label_info()))
     })
 
-    # Axis transforms of the shown plot, to turn clicks into data units.
-    transforms <- shiny::reactive({
-      p <- main_plot()
-      list(x = p$tidyplot$transform_x, y = p$tidyplot$transform_y %||% linear_transform())
-    })
+    clear_drawing <- function() {
+      state$editing <- NULL
+      session$sendCustomMessage("tc_draw", list(action = "clear"))
+    }
 
-    draft <- shiny::reactive({
-      tr <- transforms()
-      type <- input$type
-      if (is.null(type) || (histogram() && type != "interval")) {
-        return(NULL)
+    # A new plot (population, channels, sample or axis settings) starts a new
+    # drawing. Other changes, such as the display style, keep it.
+    last_view <- NULL
+    shiny::observe({
+      ch <- state$gating$channels
+      key <- list(input$parent, input$x, input$y, input$view, ch[ch$channel %in% c(input$x, input$y), ])
+      if (!identical(key, last_view)) {
+        last_view <<- key
+        shiny::isolate(clear_drawing())
       }
-      # A drawn gate keeps the transforms of the axes it was drawn on.
-      draft_gate(
-        type, input$x, if (histogram()) NULL else input$y,
-        points = state$points, brush = state$brush,
-        x_transform = tr$x, y_transform = if (histogram()) NULL else tr$y
-      )
     })
-
-    send_overlay <- function(confirm = FALSE) {
-      session$sendCustomMessage("tc_overlay", list(confirm = confirm, points = state$css))
-    }
-
-    reset_drawing <- function() {
-      state$points <- data.frame(x = numeric(), y = numeric())
-      state$css <- list()
-      state$brush <- NULL
-      send_overlay()
-    }
 
     # Gate types depend on the plot.
     shiny::observeEvent(histogram(), {
       choices <- if (histogram()) "interval" else c("polygon", "rectangle", "quadrant")
       shiny::updateRadioButtons(session, "type", choices = choices, selected = choices[1], inline = TRUE)
-      reset_drawing()
     })
 
-    # Gates on this plot: those that can be replaced or deleted.
+    output$hint <- shiny::renderText(switch(input$type %||% "",
+      polygon = "Click the corners; drag a corner to move it.",
+      rectangle = "Drag a rectangle; drag a corner to adjust it.",
+      quadrant = "Click the centre; drag it to adjust.",
+      interval = "Drag along the x axis; drag an end to adjust it.",
+      ""
+    ))
+
+    # Gates on this plot: those that can be replaced, edited or deleted.
     on_plot <- shiny::reactive(editable_gates(state$gating, input$parent, input$x, input$y))
-    shiny::observeEvent(list(input$parent, input$x, input$y, input$type, input$view), reset_drawing())
-    shiny::observeEvent(input$clear, reset_drawing())
-    shiny::observeEvent(input$undo, {
-      if (nrow(state$points) > 0) {
-        state$points <- state$points[-nrow(state$points), , drop = FALSE]
-        state$css <- state$css[-length(state$css)]
-        send_overlay()
-      }
-    })
 
     output$main <- shiny::renderPlot({
       p <- theme_cyto(main_plot(), fontsize = 11) |> tidyplots::adjust_size(NA, NA)
@@ -677,52 +1008,33 @@ gadget_app <- function(data, gating, max_events) {
       }
     })
 
-    shiny::observeEvent(input$click, {
-      if (!input$type %in% c("polygon", "quadrant")) {
+    # A gate proposed by the browser (Save gate or Enter): checked here, then
+    # the save dialog.
+    shiny::observeEvent(input$proposal, {
+      result <- proposal_gate(
+        input$proposal, input$x, if (histogram()) NULL else input$y,
+        transforms(), ranges(), editing = state$editing
+      )
+      if (!is.null(result$error)) {
+        notify(result$error, result$level)
         return()
       }
-      tr <- transforms()
-      point <- data.frame(
-        x = display_to_data(input$click$x, tr$x),
-        y = display_to_data(input$click$y, tr$y)
-      )
-      css <- input$click$coords_css
-      if (input$type == "quadrant") {
-        state$points <- point
-        state$css <- if (is.null(css)) list() else list(css)
-      } else {
-        state$points <- rbind(state$points, point)
-        if (!is.null(css)) state$css <- c(state$css, list(css))
-      }
-      send_overlay(confirm = TRUE)
-    })
-
-    # Click and brush are both active; brushes only count for rectangles and
-    # intervals.
-    shiny::observeEvent(input$brush, {
-      b <- input$brush
-      if (is.null(b) || !input$type %in% c("rectangle", "interval")) {
-        return()
-      }
-      tr <- transforms()
-      state$brush <- list(
-        xmin = display_to_data(b$xmin, tr$x), xmax = display_to_data(b$xmax, tr$x),
-        ymin = if (histogram()) -Inf else display_to_data(b$ymin, tr$y),
-        ymax = if (histogram()) Inf else display_to_data(b$ymax, tr$y)
-      )
-      send_overlay()
+      state$pending <- result
+      show_save_dialog(result)
     })
 
     # Save: a dialog decides between a new gate and replacing one, with the
     # likely choice preselected (see save_defaults()).
-    shiny::observeEvent(input$save, {
-      gate <- draft()
-      if (is.null(gate)) {
-        state$message <- "Draw the gate first."
-        return()
-      }
+    # An edited gate is preselected for replacing (for the sample shown, if
+    # one is).
+    show_save_dialog <- function(proposal) {
+      gate <- proposal$gate
       matching <- replaceable_gates(state$gating, input$parent, input$x, input$y, gate$type)
-      defaults <- save_defaults(matching, view_sample())
+      defaults <- if (!is.null(proposal$edit) && proposal$edit %in% matching) {
+        list(mode = "replace", replace = proposal$edit, scope = if (is.null(view_sample())) "all" else "sample")
+      } else {
+        save_defaults(matching, view_sample())
+      }
       names_ui <- if (gate$type == "quadrant") {
         default_names <- gate$names
         shiny::tagList(lapply(seq_along(quadrant_positions), function(i) {
@@ -758,10 +1070,10 @@ gadget_app <- function(data, gating, max_events) {
         easyClose = TRUE,
         size = "s"
       ))
-    })
+    }
 
     shiny::observeEvent(input$save_confirm, {
-      gate <- draft()
+      gate <- state$pending$gate
       if (is.null(gate)) {
         shiny::removeModal()
         return()
@@ -771,7 +1083,7 @@ gadget_app <- function(data, gating, max_events) {
         if (gate$type == "quadrant") {
           gate$names <- vapply(1:4, function(i) trimws(input[[paste0("save_q", i)]] %||% ""), character(1))
         } else if (trimws(input$save_name %||% "") == "") {
-          shiny::showNotification("Give the new gate a name.", type = "warning")
+          notify("Give the new gate a name.", "warning")
           return()
         }
       }
@@ -786,18 +1098,19 @@ gadget_app <- function(data, gating, max_events) {
         error = function(e) e
       )
       if (inherits(result, "error")) {
-        shiny::showNotification(cli::ansi_strip(conditionMessage(result)), type = "error")
+        notify(cli::ansi_strip(conditionMessage(result)), "error")
         return()
       }
       shiny::removeModal()
       state$gating <- result
+      state$pending <- NULL
       shiny::updateSelectInput(session, "parent", choices = parent_choices(result, state$keep), selected = input$parent)
-      state$message <- if (replace) {
+      notify(if (replace) {
         paste0("Replaced ", input$save_replace, if (is.null(sample)) "." else paste0(" for ", sample, "."))
       } else {
         paste0("Saved gate ", if (gate$type == "quadrant") paste(gate$names, collapse = ", ") else trimws(input$save_name), ".")
-      }
-      reset_drawing()
+      })
+      clear_drawing()
     })
 
     # Delete: a dialog to pick a gate on this plot, listing the cell types
@@ -805,7 +1118,7 @@ gadget_app <- function(data, gating, max_events) {
     show_delete_dialog <- function(selected = NULL) {
       gates <- on_plot()
       if (length(gates) == 0) {
-        state$message <- "There is no gate on this plot to delete."
+        notify("There is no gate on this plot to delete.", "warning")
         return()
       }
       shiny::showModal(shiny::modalDialog(
@@ -826,14 +1139,29 @@ gadget_app <- function(data, gating, max_events) {
     shiny::observeEvent(input$label_action, {
       act <- input$label_action
       gate <- act$gate
+      set <- state$gating$gates$gate_set[state$gating$gates$gate == gate]
       if (identical(act$action, "delete")) {
-        set <- state$gating$gates$gate_set[state$gating$gates$gate == gate]
         show_delete_dialog(selected = if (length(set) == 1 && set %in% on_plot()) set else gate)
+        return()
+      }
+      if (identical(act$action, "edit")) {
+        if (length(set) != 1 || !set %in% on_plot()) {
+          notify(paste0(gate, " was drawn with x and y the other way round; swap the channels to edit it."), "warning")
+          return()
+        }
+        info <- edit_start(state$gating, set, view_sample(), transforms(), ranges())
+        state$editing <- info
+        shiny::updateRadioButtons(session, "type", selected = info$type)
+        session$sendCustomMessage("tc_draw", list(
+          action = "edit", gate = info$gate, type = info$type,
+          x = encode_inf(info$x), y = if (is.null(info$y)) list() else encode_inf(info$y),
+          maps = info$maps
+        ))
         return()
       }
       target <- child_population(input$parent, gate)
       if (!target %in% parent_choices(state$gating, state$keep)) {
-        state$message <- paste0(gate, " is not part of a cell type yet, so it can't be shown as a population.")
+        notify(paste0(gate, " is not part of a cell type yet, so it can't be shown as a population."), "warning")
         return()
       }
       shiny::updateSelectInput(session, "parent", selected = target)
@@ -861,7 +1189,8 @@ gadget_app <- function(data, gating, max_events) {
       state$keep <- union(state$keep, input$parent)
       shiny::updateSelectInput(session, "parent", choices = parent_choices(state$gating, state$keep),
                                selected = input$parent)
-      state$message <- paste0("Deleted ", deleted, " and the cell types using it.")
+      clear_drawing()
+      notify(paste0("Deleted ", deleted, " and the cell types using it."))
     })
 
     # Axes: the channel settings of the gating, shared with plot_cells(). The
@@ -917,12 +1246,12 @@ gadget_app <- function(data, gating, max_events) {
           error = function(e) e
         )
         if (inherits(result, "error")) {
-          state$message <- paste("Axis not changed:", cli::ansi_strip(conditionMessage(result)))
+          notify(paste("Axis not changed:", cli::ansi_strip(conditionMessage(result))), "error")
           return()
         }
+        # A new axis also starts a new drawing (see the observer above).
         if (!identical(result$channels, state$gating$channels)) {
           state$gating <- result
-          reset_drawing()
         }
       }
 
@@ -941,20 +1270,6 @@ gadget_app <- function(data, gating, max_events) {
         s <- settings()
         apply_settings(transform = function() default_channel_transform("logicle", s$t, data, channel(), max_events))
       })
-    })
-
-    output$status <- shiny::renderText({
-      hint <- switch(input$type %||% "",
-        polygon = sprintf(
-          "Polygon: %d point%s. Click to add corners, then Save.",
-          nrow(state$points), if (nrow(state$points) == 1) "" else "s"
-        ),
-        rectangle = "Rectangle: drag on the plot, then Save.",
-        quadrant = "Quadrant: click to set the centre, then Save.",
-        interval = "Interval: drag along the x axis, then Save.",
-        ""
-      )
-      paste(c(state$message, hint, "", gating_summary(state$gating)), collapse = "\n")
     })
 
     shiny::observeEvent(input$done, shiny::stopApp(set_gating(data, state$gating)))

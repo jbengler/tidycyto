@@ -420,19 +420,25 @@ The gadget has three columns:
   stands out; click a sample to draw on it.
 - **Gating** (right): choose the gate type, then draw: click the corners
   of a polygon, drag a rectangle, click the centre of a quadrant, or
-  drag an interval on a histogram. **Save gate…** opens a dialog: a new
+  drag an interval on a histogram. Drag a corner (or the centre, or an
+  end) to adjust it. **Save gate…** (or Enter) opens a dialog: a new
   gate with its name (for quadrants, four names), or a replacement for a
   gate on this plot, for all samples or only the sample shown. The
-  likely choice is preselected: drawing on a single sample with one gate
-  to replace defaults to replacing it for that sample, so Enter is
-  usually enough. Enter opens the dialog too, with the name field ready
-  for typing, so draw, Enter, type the name, Enter. Backspace undoes the
-  last corner and Escape clears the drawing. **Delete gate…** removes a
-  gate and the cell types using it; the population shown stays.
+  likely choice is preselected and the name field is ready for typing,
+  so: draw, Enter, type the name, Enter. Backspace undoes the last step
+  and Escape clears the drawing. **Delete gate…** removes a gate and the
+  cell types using it; the population shown stays.
 
-Gate labels on the plot are links: click one for a menu to **Show this
-population** (step into the gate, which becomes the population shown) or
-**Delete…** it.
+Click a gate’s label for a menu: **Show this population** steps into the
+gate, **Edit** puts handles on the gate to drag (then Enter to save; for
+a single sample shown, the change applies to that sample), and
+**Delete…** removes it.
+
+The browser only helps you point: the gate you draw or edit is a dashed
+outline over the plot, and only saving sends its points to R, which
+checks them, stores the gate and draws it. Every line and percentage in
+the plot comes from R. When you edit a gate, its dashed outline starts
+exactly on the saved gate, so a mismatch would show at once.
 
 **Done** returns the samples with the gating; **Cancel** leaves them
 unchanged.
