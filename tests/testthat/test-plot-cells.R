@@ -97,3 +97,65 @@ test_that("weighted density and histogram bins", {
   expect_equal(weighted_tabulate(c(1L, 3L, 3L), c(0.5, 1, 2), 4), c(0.5, 0, 3, 0))
   expect_equal(weighted_tabulate(integer(), numeric(), 3), c(0, 0, 0))
 })
+
+test_that("titles and group labels state how many samples are pooled", {
+  s <- test_samples()
+  s$condition <- c("ctrl", "ctrl")
+  s$replicate <- c(1, 2)
+  strip <- function(p) as.character(built(p)$layout$layout$.pooled)
+  expect_equal(strip(plot_cells(s, CD4, CD8)), "All samples (n = 2)")
+  expect_equal(strip(plot_cells(s[2, ], CD4, CD8)), "b")
+  expect_null(ggplot2::get_labs(plot_cells(s, CD4, CD8))$title)
+
+  counted <- with_sample_counts(s)
+  expect_equal(levels(counted$condition), "ctrl (n = 2)")
+  # One value per sample: left alone.
+  expect_equal(counted$replicate, c(1, 2))
+  expect_equal(counted$sample, s$sample)
+
+  p <- plot_cells(s, CD4, CD8) |> tidyplots::split_plot(by = condition)
+  strips <- built(p)$layout$layout
+  expect_equal(as.character(strips$condition), "ctrl (n = 2)")
+  # split_plot() replaces the pooled strip.
+  expect_false(".pooled" %in% names(strips))
+
+  f <- factor(c("b", "a", "b"), levels = c("b", "a"))
+  expect_equal(levels(with_sample_counts(tibble::tibble(sample = 1:3, g = f))$g), c("b (n = 2)", "a (n = 1)"))
+})
+
+test_that("styles draw densities or contours", {
+  s <- test_samples()
+  stat_of <- function(p) class(p$layers[[1]]$stat)[1]
+  expect_equal(cell_styles, c("viridis", "magma", "greys", "contour", "flowjo"))
+  for (st in setdiff(cell_styles, "contour")) {
+    p <- plot_cells(s, CD4, CD8, style = st)
+    expect_equal(stat_of(p), "StatDensityRaster")
+    expect_no_error(ggplot2::ggplotGrob(p))
+  }
+  fill <- function(p) built(p)$plot$scales$get_scales("fill")$palette(c(0, 1))
+  expect_equal(fill(plot_cells(s, CD4, CD8))[1], tolower(substr(style_colors("viridis")[1], 1, 7)), ignore_attr = TRUE)
+  custom <- plot_cells(s, CD4, CD8, style = "magma", colors = c("white", "red"))
+  expect_equal(toupper(fill(custom)), c("#FFFFFF", "#FF0000"))
+
+  c1 <- plot_cells(s, CD4, CD8, style = "contour")
+  classes <- vapply(c1$layers, function(l) class(l$stat)[1], character(1))
+  expect_true(all(c("StatContourOutliers", "StatProbabilityContour") %in% classes))
+  expect_no_error(ggplot2::ggplotGrob(c1))
+
+  s$condition <- c("a", "b")
+  c2 <- plot_cells(s, CD4, CD8, style = "contour", color = condition)
+  lines <- built(c2)$data[[which(vapply(c2$layers, function(l) inherits(l$stat, "StatProbabilityContour"), logical(1)))]]
+  expect_equal(length(unique(lines$colour)), 2)
+  expect_error(plot_cells(s, CD4, CD8, color = condition), "contour")
+  expect_error(plot_cells(s, CD4, CD8, style = "rainbow"), "must be one of")
+})
+
+test_that("probability levels split the events into equal shares", {
+  set.seed(3)
+  dens <- matrix(stats::rexp(400), 20, 20)
+  levels <- probability_levels(dens, step = 0.1)
+  expect_length(levels, 9)
+  enclosed <- vapply(levels, function(l) sum(dens[dens >= l]) / sum(dens), numeric(1))
+  expect_equal(enclosed, seq(0.9, 0.1, by = -0.1), tolerance = 0.02)
+  expect_equal(probability_levels(matrix(0, 3, 3)), numeric())
+})

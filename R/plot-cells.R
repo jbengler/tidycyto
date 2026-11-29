@@ -6,6 +6,11 @@
 #' raster image per panel so that plots of millions of events stay small and
 #' fast. With `x` only it is a histogram scaled to the mode (% of max).
 #'
+#' The panel's strip names the sample, or says how many samples are pooled
+#' ("All samples (n = 12)"); `split_plot()` replaces it with the strips of the
+#' samples or groups shown. Metadata columns used for `split_plot()` or
+#' `color` show how many samples each value merges ("control (n = 5)").
+#'
 #' All samples in `data` are pooled into one panel, and every sample counts
 #' equally: each event is weighted by 1 / (events of its sample). Gate labels
 #' are then the mean of the samples' percentages. Split the plot with
@@ -31,11 +36,11 @@
 #'   events. Several populations are stacked, with their name in a
 #'   `population` column for `color` or `split_plot()`; gates are then not
 #'   drawn.
-#' @param color For histograms: a column to colour curves by, such as a
-#'   condition, `sample` or `population`. Every colour gets its own curve,
-#'   scaled to its own mode, with its samples counting equally. Gate labels
-#'   are left out, as one percentage per panel would not match the curves.
-#'   Adjust colours with `adjust_colors()`.
+#' @param color A column to colour by, such as a condition, `sample` or
+#'   `population`: one histogram curve per colour, scaled to its own mode, or,
+#'   with `style = "contour"`, one set of contours per colour. Each colour's
+#'   samples count equally. Gate labels are left out, as one percentage per
+#'   panel would not match the colours. Adjust colours with `adjust_colors()`.
 #' @param gates Which gates to draw: `TRUE` draws every gate that follows
 #'   `population` in the gating tree and uses the plotted channels; `FALSE`
 #'   draws none; gate names draw only these.
@@ -45,21 +50,32 @@
 #'   samples.
 #' @param gate_names Whether to write the gate name with the percentage (above
 #'   it).
-#' @param x_transform,y_transform Axis transform: `"auto"` (the transform of
-#'   a drawn gate, otherwise the channel transform of `gating`, otherwise
-#'   logicle with `w` estimated from the data for fluorescence and linear for
-#'   scatter and time),
+#' @param x_transform,y_transform Axis transform: `"auto"` (the channel's
+#'   transform in `gating`, see [adjust_channel()], otherwise that of a drawn
+#'   gate, otherwise logicle with `w` estimated from the data for fluorescence
+#'   and linear for scatter and time),
 #'   `"logicle"`, `"arcsinh"`, `"linear"`, or a transform object from
 #'   [transform_logicle()] or [transform_arcsinh()].
 #' @param x_decades,y_decades Trim a biexponential axis to `c(neg, pos)`
 #'   decades: the axis runs from `-10^neg` to `10^pos`, see [decades()].
 #'   `neg = 0` starts the axis at zero; `NA` keeps the default end. `NULL`
-#'   shows the full range.
+#'   uses the channel's range in the gating (see [adjust_channel()]), or the
+#'   full range.
 #' @param max_events Maximum number of events per sample, see [get_cells()].
 #' @param bins Number of bins per axis.
 #' @param smooth Standard deviation of the Gaussian smoothing of the density,
 #'   in bins.
-#' @param colors Colours of the density gradient, from low to high density.
+#' @param style How two-channel plots show the events:
+#'   * `"viridis"` (default) and `"magma"`: pseudocolor density in
+#'     perceptually uniform colours that also work for colour-vision
+#'     deficiency and in greyscale.
+#'   * `"greys"`: pseudocolor density from light grey to near-black.
+#'   * `"contour"`: probability contours, each line enclosing a further 5% of
+#'     the events, with the events outside the outermost line as dots. With
+#'     `color`, contours per group.
+#'   * `"flowjo"`: pseudocolor density in the familiar FlowJo colours.
+#' @param colors Custom colours of the density gradient, from low to high
+#'   density, instead of those of `style`.
 #'
 #' @returns A tidyplot.
 #' @examples
@@ -86,8 +102,9 @@
 plot_cells <- function(data, x, y = NULL, gating = NULL, population = NULL, color = NULL,
                        gates = TRUE, labels = TRUE, gate_names = TRUE, x_transform = "auto",
                        y_transform = "auto", x_decades = NULL, y_decades = NULL, max_events = Inf,
-                       bins = 256, smooth = 1, colors = colors_pseudocolor) {
+                       bins = 256, smooth = 1, style = "viridis", colors = NULL) {
   data <- check_samples(data)
+  style <- rlang::arg_match(style, cell_styles)
   x_key <- rlang::as_name(rlang::enquo(x))
   y_quo <- rlang::enquo(y)
   y_key <- if (rlang::quo_is_null(y_quo)) NULL else rlang::as_name(y_quo)
@@ -97,10 +114,10 @@ plot_cells <- function(data, x, y = NULL, gating = NULL, population = NULL, colo
   if (!(isTRUE(gates) || isFALSE(gates) || is.character(gates))) {
     cli::cli_abort("{.arg gates} must be {.code TRUE}, {.code FALSE} or gate names.")
   }
-  if (!is.null(color_key) && !is.null(y_key)) {
+  if (!is.null(color_key) && !is.null(y_key) && style != "contour") {
     cli::cli_abort(c(
-      "{.arg color} is only supported for histograms so far.",
-      "i" = "Use {.fn split_plot} to compare groups in two-channel plots."
+      "{.arg color} in two-channel plots needs {.code style = \"contour\"}: coloured densities would mix.",
+      "i" = "Or compare groups side by side with {.fn split_plot}."
     ))
   }
   if (!is.null(population) && (!is.character(population) || anyNA(population) || anyDuplicated(population))) {
@@ -110,6 +127,10 @@ plot_cells <- function(data, x, y = NULL, gating = NULL, population = NULL, colo
   x_info <- channel_info(data, x_key)
   y_info <- if (is.null(y_key)) NULL else channel_info(data, y_key)
   pops <- if (is.null(population)) list() else lapply(population, resolve_population, gating = gating)
+  title <- pooled_title(data)
+  # Group columns state how many samples they merge, in split_plot() strips
+  # and colour legends: "control (n = 5)".
+  data <- with_sample_counts(data)
 
   # Gates follow one parent population; with several populations, none.
   drawn <- NULL
@@ -135,6 +156,9 @@ plot_cells <- function(data, x, y = NULL, gating = NULL, population = NULL, colo
     ev
   }
   ev <- if (length(pops) == 0) collect(NULL) else vctrs::vec_rbind(!!!lapply(pops, collect))
+  # The pooled samples are named in a facet strip, not a title: split_plot()
+  # replaces it with the strips of the samples or groups shown.
+  ev$.pooled <- rep(title, nrow(ev))
   if (length(pops) > 1) {
     ev$population <- factor(ev$population, levels = vapply(pops, `[[`, character(1), "label"))
   }
@@ -155,7 +179,7 @@ plot_cells <- function(data, x, y = NULL, gating = NULL, population = NULL, colo
   }
 
   x_tr <- pick_transform(x_transform, x_info, ev[[x_info$name]], gating, drawn %||% gating_empty_drawn(), "x")
-  x_limits <- axis_limits(x_tr, x_decades)
+  x_limits <- axis_limits(x_tr, x_decades %||% channel_decades(gating, x_info$name))
 
   if (is.null(y_key)) {
     plot <- if (is.null(color_key)) {
@@ -169,11 +193,20 @@ plot_cells <- function(data, x, y = NULL, gating = NULL, population = NULL, colo
       tidyplots::adjust_y_axis_title("% of max")
   } else {
     y_tr <- pick_transform(y_transform, y_info, ev[[y_info$name]], gating, drawn %||% gating_empty_drawn(), "y")
-    y_limits <- axis_limits(y_tr, y_decades)
-    plot <- rlang::inject(
-      tidyplots::tidyplot(ev, x = !!rlang::sym(x_info$name), y = !!rlang::sym(y_info$name))
-    ) |>
-      add_density_raster(bins = bins, smooth = smooth, colors = colors, weight = ".weight") |>
+    y_limits <- axis_limits(y_tr, y_decades %||% channel_decades(gating, y_info$name))
+    plot <- if (is.null(color_key)) {
+      rlang::inject(tidyplots::tidyplot(ev, x = !!rlang::sym(x_info$name), y = !!rlang::sym(y_info$name)))
+    } else {
+      rlang::inject(tidyplots::tidyplot(
+        ev, x = !!rlang::sym(x_info$name), y = !!rlang::sym(y_info$name), color = !!rlang::sym(color_key)
+      ))
+    }
+    plot <- if (style == "contour") {
+      add_probability_contours(plot, weight = ".weight", colored = !is.null(color_key))
+    } else {
+      add_density_raster(plot, bins = bins, smooth = smooth, colors = colors %||% style_colors(style), weight = ".weight")
+    }
+    plot <- plot |>
       tidyplots::adjust_y_axis(transform = axis_transform(y_tr, "y"), limits = y_limits) |>
       tidyplots::adjust_y_axis_title(y_info$label)
     plot <- add_minor_ticks(plot, "y", y_tr)
@@ -206,7 +239,40 @@ plot_cells <- function(data, x, y = NULL, gating = NULL, population = NULL, colo
 
   # Titles are set with the title verbs (labs), not adjust_x_axis(title = ),
   # which would put them in the scale and block later adjust_x_axis_title().
+  plot <- plot + ggplot2::facet_wrap(ggplot2::vars(.data$.pooled))
   theme_cyto(plot)
+}
+
+# Strip of an unsplit plot: the sample, or how many samples are pooled.
+pooled_title <- function(data) {
+  if (nrow(data) == 1) {
+    return(sample_names(data)[1] %|% "1 sample")
+  }
+  sprintf("All samples (n = %d)", nrow(data))
+}
+
+`%|%` <- function(x, y) if (is.na(x)) y else x
+
+# Metadata columns whose values each cover several samples become factors
+# labelled with the number of samples: "control (n = 5)". Columns with one
+# value per sample (sample names, file paths) are left alone.
+with_sample_counts <- function(data) {
+  columns <- setdiff(names(data), c("events", "sample", "filepath"))
+  for (col in columns) {
+    v <- data[[col]]
+    if (!is.atomic(v) || anyNA(v)) {
+      next
+    }
+    key <- as.character(v)
+    counts <- table(key)
+    if (all(counts == 1)) {
+      next
+    }
+    levels <- if (is.factor(v)) levels(v) else as.character(sort(unique(v)))
+    levels <- levels[levels %in% names(counts)]
+    data[[col]] <- factor(key, levels = levels, labels = paste0(levels, " (n = ", counts[levels], ")"))
+  }
+  data
 }
 
 gating_empty_drawn <- function() {
@@ -284,4 +350,19 @@ axis_limits <- function(transform, decades = NULL, call = rlang::caller_env()) {
     limits[2] <- 10^decades[2]
   }
   limits
+}
+
+# Styles of two-channel plots, in the order they are offered.
+cell_styles <- c("viridis", "magma", "greys", "contour", "flowjo")
+
+style_colors <- function(style) {
+  scheme <- function(name) {
+    as.character(unclass(get(paste0("colors_continuous_", name), envir = asNamespace("tidyplots"))))
+  }
+  switch(style,
+    viridis = scheme("viridis"),
+    magma = scheme("magma"),
+    flowjo = colors_pseudocolor,
+    greys = c("#D4D4D4", "#1A1A1A")
+  )
 }

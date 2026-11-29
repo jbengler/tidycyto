@@ -93,7 +93,9 @@ format_exact <- function(x) {
 read_table <- function(file, template, call = rlang::caller_env()) {
   classes <- vapply(template, function(col) class(col)[1], character(1))
   header <- names(utils::read.csv(file, nrows = 1, check.names = FALSE, fileEncoding = "UTF-8"))
-  missing <- setdiff(names(template), header)
+  # Columns added in later versions are filled in for older files.
+  optional <- c("decades_neg", "decades_pos")
+  missing <- setdiff(names(template), c(header, optional))
   if (length(missing) > 0) {
     cli::cli_abort("{.file {file}} lacks column{?s} {.field {missing}}.", call = call)
   }
@@ -105,6 +107,9 @@ read_table <- function(file, template, call = rlang::caller_env()) {
     stringsAsFactors = FALSE,
     fileEncoding = "UTF-8"
   )
+  for (col in setdiff(names(template), names(df))) {
+    df[[col]] <- rep(NA_real_, nrow(df))
+  }
   tibble::as_tibble(df[names(template)])
 }
 

@@ -8,3 +8,5 @@
 ^\.github$
 ^demo_files$
 ^dev$
+^\.claude$
+^\.claude$

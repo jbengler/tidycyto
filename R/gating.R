@@ -82,6 +82,17 @@ check_gating_arg <- function(gating, arg = rlang::caller_arg(gating), call = rla
       call = call
     )
   }
+  upgrade_gating(gating)
+}
+
+# Gatings made by older versions (kept in a session or saved with saveRDS())
+# get the columns added since, so they keep working.
+upgrade_gating <- function(gating) {
+  for (col in c("decades_neg", "decades_pos")) {
+    if (!col %in% names(gating$channels)) {
+      gating$channels[[col]] <- rep(NA_real_, nrow(gating$channels))
+    }
+  }
   gating
 }
 
@@ -112,7 +123,21 @@ empty_populations <- function() {
 }
 
 empty_channels <- function() {
-  tibble::as_tibble(c(list(channel = character()), transform_columns("")))
+  tibble::as_tibble(c(
+    list(channel = character()),
+    transform_columns(""),
+    list(decades_neg = numeric(), decades_pos = numeric())
+  ))
+}
+
+# One row of the channels table: the channel's transform and its axis range in
+# decades (NA: the default end of the transform's display range).
+channel_row <- function(channel, transform, decades = c(NA_real_, NA_real_)) {
+  tibble::as_tibble(c(
+    list(channel = channel),
+    transform_to_row(transform, ""),
+    list(decades_neg = as.numeric(decades[1]), decades_pos = as.numeric(decades[2]))
+  ))
 }
 
 # A transform as one row of columns with a prefix, and back.
@@ -148,7 +173,7 @@ channels_from_samples <- function(samples, max_events) {
   rows <- lapply(seq_along(keys), function(i) {
     ch <- channel_info(samples, keys[i])
     tr <- resolve_transform("auto", ch, ev[[ch$name]])
-    tibble::as_tibble(c(list(channel = ch$name), transform_to_row(tr, "")))
+    channel_row(ch$name, tr)
   })
   vctrs::vec_rbind(empty_channels(), !!!rows)
 }
@@ -161,10 +186,7 @@ channel_transform <- function(gating, channel) {
   }
   type <- channel_type(channel)
   transform <- if (type == "fluorescence") transform_logicle() else linear_transform()
-  gating$channels <- vctrs::vec_rbind(
-    gating$channels,
-    tibble::as_tibble(c(list(channel = channel), transform_to_row(transform, "")))
-  )
+  gating$channels <- vctrs::vec_rbind(gating$channels, channel_row(channel, transform))
   list(gating = gating, transform = transform)
 }
 
@@ -277,10 +299,7 @@ resolve_gate_transforms <- function(gating, gate) {
       gating <- res$gating
       gate[[field]] <- res$transform
     } else if (!known) {
-      gating$channels <- vctrs::vec_rbind(
-        gating$channels,
-        tibble::as_tibble(c(list(channel = channel), transform_to_row(gate[[field]], "")))
-      )
+      gating$channels <- vctrs::vec_rbind(gating$channels, channel_row(channel, gate[[field]]))
     }
   }
   list(gating = gating, gate = gate)
@@ -534,7 +553,7 @@ update_gating <- function(x, f, call = rlang::caller_env()) {
     })
   }
   if (is_gating(x)) {
-    return(run(x))
+    return(run(upgrade_gating(x)))
   }
   if (is.data.frame(x) && is_events(x$events)) {
     gating <- attr(x, "gating", exact = TRUE)
@@ -542,10 +561,91 @@ update_gating <- function(x, f, call = rlang::caller_env()) {
       cli::cli_inform(c("i" = "No gating attached; starting a new one with channel transforms from the samples."))
       gating <- new_gating(x)
     }
-    return(set_gating(x, run(gating)))
+    return(set_gating(x, run(upgrade_gating(gating))))
   }
   cli::cli_abort(
     "{.arg x} must be a gating from {.fn new_gating} or a tibble of samples from {.fn read_fcs}.",
     call = call
   )
+}
+
+
+# Channel settings ------------------------------------------------------------------------
+
+#' Adjust a channel's axis
+#'
+#' Every channel has one transform and one axis range for the whole
+#' experiment, stored in the gating's `channels` table: [plot_cells()],
+#' [plot_gating_scheme()] and [draw_gates()] all use them, so a channel looks
+#' the same in every plot, and the settings are saved with [write_gating()].
+#'
+#' Changing a channel's transform changes how it is displayed, not which
+#' events are inside a gate: every gate keeps the transform it was drawn in,
+#' and its outline is drawn correctly on any axis.
+#'
+#' @inheritParams add_gate
+#' @param channel The channel, as a name or string (see [get_channels()]).
+#' @param transform A transform from [transform_logicle()] or
+#'   [transform_arcsinh()], or `"linear"`. `NULL` keeps the current one.
+#' @param decades The axis range `c(neg, pos)` in decades, from `-10^neg` to
+#'   `10^pos`, as in [decades()]; `NA` keeps the default end of the transform's
+#'   display range, so `c(NA, NA)` resets it. `NULL` keeps the current range.
+#' @returns The updated gating, or the samples with the updated gating
+#'   attached.
+#' @examples
+#' new_gating() |>
+#'   adjust_channel(CD4, transform = transform_logicle(w = 1), decades = c(2, 5))
+#' @export
+adjust_channel <- function(x, channel, transform = NULL, decades = NULL) {
+  channel <- rlang::as_string(rlang::ensym(channel))
+  update_gating(x, function(gating) {
+    if (!is.null(transform)) {
+      transform <- check_gate_transform(transform)
+    }
+    if (!is.null(decades)) {
+      check_decades_arg(decades)
+    }
+    i <- which(gating$channels$channel == channel)
+    if (length(i) == 0) {
+      gating <- channel_transform(gating, channel)$gating
+      i <- which(gating$channels$channel == channel)
+    }
+    row <- gating$channels[i, , drop = FALSE]
+    current <- transform_from_row(row, "")
+    new <- channel_row(
+      channel,
+      transform %||% current,
+      decades %||% c(row$decades_neg, row$decades_pos)
+    )
+    gating$channels[i, ] <- new
+    gating
+  })
+}
+
+check_decades_arg <- function(decades, call = rlang::caller_env()) {
+  ok <- is.numeric(decades) || all(is.na(decades))
+  ok <- ok && length(decades) == 2 &&
+    all(is.na(decades) | (decades >= 0 & decades == round(decades))) &&
+    !isTRUE(decades[2] == 0)
+  if (!ok) {
+    cli::cli_abort(
+      c(
+        "{.arg decades} must be {.code c(neg, pos)}: two whole numbers of at least 0, or {.code NA}.",
+        "i" = "For example {.code c(2, 5)} shows {.code -10^2} to {.code 10^5}."
+      ),
+      call = call
+    )
+  }
+}
+
+# Axis range of a channel in decades, or NULL if the gating sets none.
+channel_decades <- function(gating, channel) {
+  if (is.null(gating)) {
+    return(NULL)
+  }
+  row <- gating$channels[gating$channels$channel == channel, , drop = FALSE]
+  if (nrow(row) != 1 || (is.na(row$decades_neg) && is.na(row$decades_pos))) {
+    return(NULL)
+  }
+  c(row$decades_neg, row$decades_pos)
 }

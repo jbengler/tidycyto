@@ -13,6 +13,9 @@
 # - adjust_y_axis() does nothing when y is computed by a stat (histograms), as
 #   is_continuous() only looks at mapped data; plot_cells() sets that scale
 #   with ggplot2 directly.
+# - adjust_font() should also set theme(geom = element_geom(fontsize =
+#   fontsize)), so text layers that use from_theme(fontsize), such as
+#   tidycyto's gate labels, follow it; theme_cyto() does this already.
 # - A title given to adjust_x_axis(title = ) lives in the scale and overrides
 #   a later adjust_x_axis_title(); plot_cells() uses the title verbs only.
 
@@ -410,24 +413,55 @@ smoothing_kernel <- function(bins, sd) {
 }
 
 # TIDYPLOTS: move to tidyplots (R/add-density.R)
+# TIDYPLOTS: move to tidyplots (R/add-density.R)
+# Weighted, smoothed 2D density on the display scale, shared by the density
+# raster and the contours. `cell` is the bin of each finite event in `ok`.
+density_grid <- function(data, scales, bins, smooth) {
+  xr <- binning_range(scales$x)
+  yr <- binning_range(scales$y)
+  ok <- is.finite(data$x) & is.finite(data$y)
+  ix <- bin_index(data$x[ok], xr, bins)
+  iy <- bin_index(data$y[ok], yr, bins)
+  cell <- ix + (iy - 1L) * bins
+  counts <- matrix(tabulate(cell, bins * bins), bins, bins)
+  w <- if (is.null(data$weight)) rep(1, sum(ok)) else data$weight[ok]
+  weighted <- matrix(weighted_tabulate(cell, w, bins * bins), bins, bins)
+  # Weights only matter relative to each other: rescale to events.
+  if (sum(weighted) > 0) weighted <- weighted * sum(counts) / sum(weighted)
+  k <- smoothing_kernel(bins, smooth)
+  list(
+    xr = xr, yr = yr, ok = ok, cell = cell, counts = counts,
+    dens = k %*% weighted %*% t(k),
+    xc = xr[1] + (seq_len(bins) - 0.5) * diff(xr) / bins,
+    yc = yr[1] + (seq_len(bins) - 0.5) * diff(yr) / bins
+  )
+}
+
+# TIDYPLOTS: move to tidyplots (R/add-density.R)
+# Density thresholds of probability contours: the line for probability p
+# encloses the densest region holding a share p of the events, so the lines
+# split the events into equal shares (FlowJo's "probability" contours).
+probability_levels <- function(dens, step = 0.05) {
+  v <- sort(as.vector(dens), decreasing = TRUE)
+  total <- sum(v)
+  if (total <= 0) {
+    return(numeric())
+  }
+  mass <- cumsum(v) / total
+  probs <- seq(1 - step, step, by = -step)
+  unique(vapply(probs, function(p) v[which(mass >= p - 1e-12)[1]], numeric(1)))
+}
+
 StatDensityRaster <- ggplot2::ggproto("StatDensityRaster", ggplot2::Stat,
   required_aes = c("x", "y"),
   default_aes = ggplot2::aes(weight = 1),
   dropped_aes = "weight",
   compute_group = function(data, scales, bins = 256, smooth = 1) {
-    xr <- binning_range(scales$x)
-    yr <- binning_range(scales$y)
-    ok <- is.finite(data$x) & is.finite(data$y)
-    ix <- bin_index(data$x[ok], xr, bins)
-    iy <- bin_index(data$y[ok], yr, bins)
-    cell <- ix + (iy - 1L) * bins
-    counts <- matrix(tabulate(cell, bins * bins), bins, bins)
-    w <- if (is.null(data$weight)) rep(1, sum(ok)) else data$weight[ok]
-    weighted <- matrix(weighted_tabulate(cell, w, bins * bins), bins, bins)
-    # Weights only matter relative to each other: rescale to events.
-    if (sum(weighted) > 0) weighted <- weighted * sum(counts) / sum(weighted)
-    k <- smoothing_kernel(bins, smooth)
-    dens <- k %*% weighted %*% t(k)
+    grid <- density_grid(data, scales, bins, smooth)
+    xr <- grid$xr
+    yr <- grid$yr
+    counts <- grid$counts
+    dens <- grid$dens
     dens <- log1p(dens) / log1p(max(dens, 1e-12))
     dens[counts == 0] <- NA
     dx <- diff(xr) / bins
@@ -462,5 +496,85 @@ StatModeHistogram <- ggplot2::ggproto("StatModeHistogram", ggplot2::Stat,
       y = 100 * heights / max(heights, 1e-12),
       count = counts
     )
+  }
+)
+
+# TIDYPLOTS: move to tidyplots (R/add-density.R) as an exported add_*() verb
+# Probability contours with outlier dots: lines at equal shares (`step`) of the
+# events, and the events outside the outermost line as dots, so rare events
+# stay visible. `colored = TRUE` keeps the plot's colour mapping: contours per
+# group. `weight`: optional name of a column of event weights.
+add_probability_contours <- function(plot, bins = 128, smooth = 2, step = 0.05, weight = NULL,
+                                     colored = FALSE, ink = "black") {
+  mapping <- if (colored) ggplot2::aes() else ggplot2::aes(colour = NULL, fill = NULL)
+  if (!is.null(weight)) {
+    mapping$weight <- rlang::quo(.data[[!!weight]])
+  }
+  line_style <- if (colored) list(linewidth = 0.3) else list(colour = ink, linewidth = 0.3)
+  # Tiny solid dots without outline: ggplot's default stroke would make them
+  # several times larger and bury the contours.
+  dot_style <- if (colored) {
+    list(size = 0.2, stroke = 0, shape = 16, alpha = 0.35)
+  } else {
+    list(colour = "grey65", size = 0.2, stroke = 0, shape = 16)
+  }
+  plot +
+    ggplot2::layer(
+      stat = StatContourOutliers, geom = "point", position = "identity",
+      mapping = mapping, inherit.aes = TRUE, show.legend = FALSE,
+      params = c(list(bins = bins, smooth = smooth, step = step, na.rm = TRUE), dot_style)
+    ) +
+    ggplot2::layer(
+      stat = StatProbabilityContour, geom = "path", position = "identity",
+      mapping = mapping, inherit.aes = TRUE, show.legend = if (colored) NA else FALSE,
+      params = c(list(bins = bins, smooth = smooth, step = step, na.rm = TRUE), line_style)
+    )
+}
+
+# TIDYPLOTS: move to tidyplots (R/add-density.R)
+StatProbabilityContour <- ggplot2::ggproto("StatProbabilityContour", ggplot2::Stat,
+  required_aes = c("x", "y"),
+  default_aes = ggplot2::aes(weight = 1),
+  dropped_aes = "weight",
+  compute_group = function(data, scales, bins = 128, smooth = 2, step = 0.05) {
+    grid <- density_grid(data, scales, bins, smooth)
+    levels <- probability_levels(grid$dens, step)
+    if (length(levels) == 0) {
+      return(data.frame(x = numeric(), y = numeric(), group = integer()))
+    }
+    # isolines() wants z with rows along y.
+    lines <- isoband::isolines(grid$xc, grid$yc, t(grid$dens), levels = levels)
+    parts <- lapply(seq_along(lines), function(k) {
+      l <- lines[[k]]
+      if (length(l$x) == 0) {
+        return(NULL)
+      }
+      data.frame(x = l$x, y = l$y, piece = k * 10000L + l$id)
+    })
+    out <- do.call(rbind, parts)
+    if (is.null(out)) {
+      return(data.frame(x = numeric(), y = numeric(), group = integer()))
+    }
+    # One path per line piece, within the plot group (colour).
+    out$group <- data$group[1] * 1e6 + match(out$piece, unique(out$piece))
+    out$piece <- NULL
+    out
+  }
+)
+
+# TIDYPLOTS: move to tidyplots (R/add-density.R)
+StatContourOutliers <- ggplot2::ggproto("StatContourOutliers", ggplot2::Stat,
+  required_aes = c("x", "y"),
+  default_aes = ggplot2::aes(weight = 1),
+  dropped_aes = "weight",
+  compute_group = function(data, scales, bins = 128, smooth = 2, step = 0.05) {
+    grid <- density_grid(data, scales, bins, smooth)
+    levels <- probability_levels(grid$dens, step)
+    if (length(levels) == 0) {
+      return(data.frame(x = numeric(), y = numeric()))
+    }
+    # Events in bins below the outermost line.
+    outside <- grid$dens[grid$cell] < min(levels)
+    data.frame(x = data$x[grid$ok][outside], y = data$y[grid$ok][outside])
   }
 )

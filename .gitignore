@@ -7,3 +7,4 @@ docs
 .quarto
 demo_files/
 Rplots.pdf
+.claude/

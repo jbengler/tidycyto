@@ -21,7 +21,8 @@ plot_cells(
   max_events = Inf,
   bins = 256,
   smooth = 1,
-  colors = colors_pseudocolor
+  style = "viridis",
+  colors = NULL
 )
 }
 \arguments{
@@ -41,11 +42,11 @@ events. Several populations are stacked, with their name in a
 \code{population} column for \code{color} or \code{split_plot()}; gates are then not
 drawn.}
 
-\item{color}{For histograms: a column to colour curves by, such as a
-condition, \code{sample} or \code{population}. Every colour gets its own curve,
-scaled to its own mode, with its samples counting equally. Gate labels
-are left out, as one percentage per panel would not match the curves.
-Adjust colours with \code{adjust_colors()}.}
+\item{color}{A column to colour by, such as a condition, \code{sample} or
+\code{population}: one histogram curve per colour, scaled to its own mode, or,
+with \code{style = "contour"}, one set of contours per colour. Each colour's
+samples count equally. Gate labels are left out, as one percentage per
+panel would not match the colours. Adjust colours with \code{adjust_colors()}.}
 
 \item{gates}{Which gates to draw: \code{TRUE} draws every gate that follows
 \code{population} in the gating tree and uses the plotted channels; \code{FALSE}
@@ -59,17 +60,18 @@ samples.}
 \item{gate_names}{Whether to write the gate name with the percentage (above
 it).}
 
-\item{x_transform, y_transform}{Axis transform: \code{"auto"} (the transform of
-a drawn gate, otherwise the channel transform of \code{gating}, otherwise
-logicle with \code{w} estimated from the data for fluorescence and linear for
-scatter and time),
+\item{x_transform, y_transform}{Axis transform: \code{"auto"} (the channel's
+transform in \code{gating}, see \code{\link[=adjust_channel]{adjust_channel()}}, otherwise that of a drawn
+gate, otherwise logicle with \code{w} estimated from the data for fluorescence
+and linear for scatter and time),
 \code{"logicle"}, \code{"arcsinh"}, \code{"linear"}, or a transform object from
 \code{\link[=transform_logicle]{transform_logicle()}} or \code{\link[=transform_arcsinh]{transform_arcsinh()}}.}
 
 \item{x_decades, y_decades}{Trim a biexponential axis to \code{c(neg, pos)}
 decades: the axis runs from \code{-10^neg} to \code{10^pos}, see \code{\link[=decades]{decades()}}.
 \code{neg = 0} starts the axis at zero; \code{NA} keeps the default end. \code{NULL}
-shows the full range.}
+uses the channel's range in the gating (see \code{\link[=adjust_channel]{adjust_channel()}}), or the
+full range.}
 
 \item{max_events}{Maximum number of events per sample, see \code{\link[=get_cells]{get_cells()}}.}
 
@@ -78,7 +80,20 @@ shows the full range.}
 \item{smooth}{Standard deviation of the Gaussian smoothing of the density,
 in bins.}
 
-\item{colors}{Colours of the density gradient, from low to high density.}
+\item{style}{How two-channel plots show the events:
+\itemize{
+\item \code{"viridis"} (default) and \code{"magma"}: pseudocolor density in
+perceptually uniform colours that also work for colour-vision
+deficiency and in greyscale.
+\item \code{"greys"}: pseudocolor density from light grey to near-black.
+\item \code{"contour"}: probability contours, each line enclosing a further 5\% of
+the events, with the events outside the outermost line as dots. With
+\code{color}, contours per group.
+\item \code{"flowjo"}: pseudocolor density in the familiar FlowJo colours.
+}}
+
+\item{colors}{Custom colours of the density gradient, from low to high
+density, instead of those of \code{style}.}
 }
 \value{
 A tidyplot.
@@ -91,6 +106,11 @@ raster image per panel so that plots of millions of events stay small and
 fast. With \code{x} only it is a histogram scaled to the mode (\% of max).
 }
 \details{
+The panel's strip names the sample, or says how many samples are pooled
+("All samples (n = 12)"); \code{split_plot()} replaces it with the strips of the
+samples or groups shown. Metadata columns used for \code{split_plot()} or
+\code{color} show how many samples each value merges ("control (n = 5)").
+
 All samples in \code{data} are pooled into one panel, and every sample counts
 equally: each event is weighted by 1 / (events of its sample). Gate labels
 are then the mean of the samples' percentages. Split the plot with

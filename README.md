@@ -32,9 +32,8 @@ tidycyto is experimental: functions and arguments may still change.
 ### What works today, and what is next
 
 tidycyto reads FCS files, compensates them, draws FACS plots, and gates
-cell types with gates written in code, returning frequencies and MFIs as
-long tibbles ready for tidyplots. Next up is a Shiny gadget to draw
-gates interactively.
+cell types, with gates drawn interactively or written in code, returning
+frequencies and MFIs as long tibbles ready for tidyplots.
 
 ## Getting started
 
@@ -144,12 +143,12 @@ samples |>
 
 ### Pseudocolor plots
 
-`plot_cells()` pools all samples into one panel. Every sample counts
-equally: each event is weighted by 1 / (events of its sample), so a big
-file doesn’t dominate the picture. Events are binned on the display
-scale and coloured by local density, as in FlowJo. Each panel is a
-single raster image, so plots of millions of events stay small and fast,
-also as PDF.
+`plot_cells()` pools all samples into one panel, and its strip says so
+(“All samples (n = 12)”). Every sample counts equally: each event is
+weighted by 1 / (events of its sample), so a big file doesn’t dominate
+the picture. Events are binned on the display scale and coloured by
+local density, as in FlowJo. Each panel is a single raster image, so
+plots of millions of events stay small and fast, also as PDF.
 
 Fluorescence channels are shown on a logicle (biexponential) scale. Its
 linear region around zero is estimated from the data, so compensated
@@ -183,6 +182,36 @@ samples |>
 ```
 
 ![](man/figures/README-scatter-1.png)<!-- -->
+
+### Styles
+
+`style` chooses how two-channel plots show the events: `"viridis"` (the
+default) and `"magma"` show the density in perceptually uniform colours
+that stay readable with colour-vision deficiency and in greyscale,
+`"greys"` from light grey to near-black, and `"flowjo"` in the familiar
+FlowJo colours. `"contour"` draws probability contours, each line
+enclosing a further 5% of the events, with the events outside the
+outermost line as dots:
+
+``` r
+library(tidylayouts)
+
+new_row(
+  plot_cells(samples, CD4, Foxp3, style = "magma"),
+  plot_cells(samples, CD4, Foxp3, style = "contour")
+)
+```
+
+![](man/figures/README-styles-1.png)<!-- -->
+
+With `color`, contours compare groups in one plot, each group’s samples
+counting equally:
+
+``` r
+plot_cells(samples, CD3, CD4, style = "contour", color = group)
+```
+
+![](man/figures/README-contour-groups-1.png)<!-- -->
 
 ### Histograms
 
@@ -223,7 +252,7 @@ The same trimming is available directly as
 `plot_cells(x_decades = c(3, 5))`.
 
 Samples sharing a panel are pooled, each counting equally, so here every
-panel shows one group:
+panel shows one group, and its title says how many samples it merges:
 
 ``` r
 samples |>
@@ -333,13 +362,97 @@ get_gating(samples)
 #>   CD4-Foxp3+  quadrant  CD4 x Foxp3
 #>   CD4-Foxp3-  quadrant  CD4 x Foxp3
 #>   CD4+Foxp3-  quadrant  CD4 x Foxp3
+
+plot_gating_scheme(samples, height = 20, width = 20, rows = sample)
 ```
+
+![](man/figures/README-get-gating-1.png)<!-- -->
 
 The fixed channel transforms make every plot of a channel use the same
 axis. A gating is a list of four plain tibbles (`gates`, `vertices`,
 `populations`, `channels`), saved as CSV files with `write_gating()` and
 read back with `read_gating()`. `adjust_gate(sample = )` nudges a gate
 for single samples.
+
+### Drawing gates interactively
+
+`draw_gates()` opens a Shiny gadget to draw and adjust gates on the
+samples and returns them with the updated gating. To try it on the demo
+files, start from scratch or continue with the gating built above:
+
+``` r
+library(tidycyto)
+library(dplyr)
+
+samples <- read_fcs("demo_files", keywords = "TUBE NAME") |>
+  mutate(group = if_else(substr(tube_name, 5, 5) == "C", "control", "treatment"))
+
+# Draw gates from scratch ...
+samples <- draw_gates(samples)
+
+# ... look at the result ...
+get_gating(samples)
+get_frequencies(samples) |> tibble::view()
+plot_gating_scheme(samples)
+
+# ... and continue later, or keep the gating
+samples <- draw_gates(samples)
+write_gating(samples, "my_gating")
+```
+
+The gadget opens in a dialog window. If it doesn’t show up (for example
+in Positron), open it in the viewer pane or the browser instead:
+`draw_gates(samples, viewer = shiny::paneViewer())` or
+`viewer = shiny::browserViewer()`.
+
+The gadget has three columns:
+
+- **Show** (left): the population and the x and y channels to plot (↑
+  goes up one level). Under **Adjust axes** (collapsed until opened),
+  biexponential channels have a slider for `w`, the width of the linear
+  region around zero (↺ resets it to the estimate from the data).
+  Scatter and time channels are linear, all others biexponential. These
+  are settings of the gating, shared by all plots, see below.
+- **View** (middle): **Draw on** pools all samples, each counting
+  equally, or shows one. **Display** switches between the plot styles.
+  **Every sample** replaces the plot with a grid of all samples and
+  their percentages, so a gate that fits the pool but not a sample
+  stands out; click a sample to draw on it.
+- **Gating** (right): choose the gate type, then draw: click the corners
+  of a polygon, drag a rectangle, click the centre of a quadrant, or
+  drag an interval on a histogram. **Save gate…** opens a dialog: a new
+  gate with its name (for quadrants, four names), or a replacement for a
+  gate on this plot, for all samples or only the sample shown. The
+  likely choice is preselected: drawing on a single sample with one gate
+  to replace defaults to replacing it for that sample, so Enter is
+  usually enough. Enter opens the dialog too, with the name field ready
+  for typing, so draw, Enter, type the name, Enter. Backspace undoes the
+  last corner and Escape clears the drawing. **Delete gate…** removes a
+  gate and the cell types using it; the population shown stays.
+
+Gate labels on the plot are links: click one for a menu to **Show this
+population** (step into the gate, which becomes the population shown) or
+**Delete…** it.
+
+**Done** returns the samples with the gating; **Cancel** leaves them
+unchanged.
+
+### Channel settings
+
+Every channel has one transform and one axis range for the whole
+experiment, stored in the gating, so a channel looks the same in every
+plot and the settings are saved with the gating. Change `w` in the
+gadget’s **Axes** column, or both `w` and the range in decades with
+`adjust_channel()`:
+
+``` r
+samples <- samples |>
+  adjust_channel(CD4, transform = transform_logicle(w = 1), decades = c(2, 5))
+```
+
+Changing a channel’s transform changes how it is displayed, not which
+events are in a gate: gates keep the transform they were drawn in, and
+their outlines are drawn correctly on any axis.
 
 ### Alternative gatings
 

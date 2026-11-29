@@ -163,3 +163,53 @@ test_that("validate_gating catches inconsistent tables", {
   bad$vertices <- bad$vertices[bad$vertices$gate != "Cells", ]
   expect_error(validate_gating(bad), "without default vertices")
 })
+
+test_that("adjust_channel sets transforms and decades for the experiment", {
+  g <- example_gating()
+  a <- adjust_channel(g, CD4, transform = transform_logicle(w = 1.5), decades = c(2, 5))
+  row <- a$channels[a$channels$channel == "CD4", ]
+  expect_equal(row$w, 1.5)
+  expect_equal(c(row$decades_neg, row$decades_pos), c(2, 5))
+  expect_equal(channel_decades(a, "CD4"), c(2, 5))
+  # Gates keep the transform they were drawn in.
+  expect_identical(a$gates, g$gates)
+  # NULL keeps, c(NA, NA) resets.
+  b <- adjust_channel(a, CD4, decades = c(NA, NA))
+  expect_null(channel_decades(b, "CD4"))
+  expect_equal(b$channels$w[b$channels$channel == "CD4"], 1.5)
+  expect_equal(adjust_channel(a, "CD4", transform = "linear")$channels$transform[a$channels$channel == "CD4"], "linear")
+  # Unknown channels are added.
+  expect_true("CD25" %in% adjust_channel(g, CD25, decades = c(1, 4))$channels$channel)
+  expect_error(adjust_channel(g, CD4, decades = c(-1, 5)), "whole numbers")
+  expect_error(adjust_channel(g, CD4, transform = "log"), "transform")
+})
+
+test_that("channel decades round-trip, and older gatings without them still read", {
+  g <- example_gating() |> adjust_channel(CD4, decades = c(3, NA))
+  dir <- withr_local_dir()
+  write_gating(g, dir)
+  expect_identical(read_gating(dir), g)
+  ch <- utils::read.csv(file.path(dir, "channels.csv"), check.names = FALSE)
+  utils::write.csv(ch[setdiff(names(ch), c("decades_neg", "decades_pos"))], file.path(dir, "channels.csv"), row.names = FALSE)
+  old <- read_gating(dir)
+  expect_true(all(is.na(old$channels$decades_neg)))
+})
+
+test_that("gatings from older versions are upgraded when used", {
+  g <- example_gating()
+  old <- g
+  old$channels$decades_neg <- NULL
+  old$channels$decades_pos <- NULL
+  expect_identical(check_gating_arg(old), g)
+  s <- cluster_samples()
+  expect_no_error(plot_cells(s, CD4, CD8, gating = old))
+  expect_true("decades_neg" %in% names(get_gating(set_gating(s, g))$channels))
+})
+
+test_that("gating verbs work on gatings from older versions", {
+  old <- example_gating()
+  old$channels$decades_neg <- NULL
+  old$channels$decades_pos <- NULL
+  a <- adjust_channel(old, CD4, decades = c(2, 5))
+  expect_equal(channel_decades(a, "CD4"), c(2, 5))
+})

@@ -4,6 +4,7 @@
 ## usethis namespace: start
 #' @importFrom rlang .data %||%
 #' @importFrom tidyplots tidyplot
+#' @importFrom isoband isolines
 ## usethis namespace: end
 NULL
 

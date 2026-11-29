@@ -57,7 +57,8 @@ set_gating <- function(data, gating) {
 #' @export
 get_gating <- function(data) {
   data <- check_samples(data)
-  attr(data, "gating", exact = TRUE)
+  gating <- attr(data, "gating", exact = TRUE)
+  if (is.null(gating)) NULL else upgrade_gating(gating)
 }
 
 # The gating to use: explicit, else attached, else NULL (or an error if

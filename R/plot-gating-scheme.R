@@ -91,6 +91,10 @@ plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NUL
       gates = p$gates,
       ...
     ))
+    if (!split) {
+      # The panel title names the population; no strip about pooling.
+      plot <- plot + ggplot2::facet_null()
+    }
     if (split) {
       plot <- rlang::inject(tidyplots::split_plot(plot, rows = !!rows))
       if (k > 1) {

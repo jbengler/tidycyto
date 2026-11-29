@@ -17,7 +17,8 @@ The plot with the theme applied.
 \description{
 A tidyplots theme with a closed box around each panel, as in FlowJo.
 \code{\link[=plot_cells]{plot_cells()}} uses it by default; switch to the open axes of tidyplots
-with \code{theme_tidyplot()}, or back with \code{theme_cyto()}.
+with \code{theme_tidyplot()}, or back with \code{theme_cyto()}. \code{fontsize} also sets
+the size of the gate labels.
 }
 \examples{
 \dontrun{

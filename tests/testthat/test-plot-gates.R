@@ -20,6 +20,11 @@ test_that("gates_for_plot finds the gates that follow a population", {
   expect_true(all(gates_for_plot(g, cells, "CD8", "CD4")$swapped))
   expect_equal(gates_for_plot(g, cells, "CD4", NULL)$gate, "CD4+")
   expect_equal(nrow(gates_for_plot(g, cells, "CD4", "CD8", FALSE)), 0)
+  # Empty results keep the `swapped` column, also for a gating without gates.
+  expect_true("swapped" %in% names(gates_for_plot(g, cells, "CD4", "CD8", FALSE)))
+  empty <- gates_for_plot(new_gating(), none, "CD4", "CD8")
+  expect_equal(nrow(empty), 0)
+  expect_true("swapped" %in% names(empty))
   expect_equal(nrow(gates_for_plot(g, none, "CD4", "CD8")), 0)
   sel <- gates_for_plot(g, cells, "CD4", "CD8", "CD4-CD8-")
   expect_equal(nrow(sel), 4)
@@ -172,7 +177,7 @@ test_that("histograms overlay curves by colour", {
   numeric_color <- plot_cells(s, CD4, color = n_events)
   expect_true(is.factor(numeric_color$data$n_events))
 
-  expect_error(plot_cells(s, CD4, CD8, color = condition), "only supported for histograms")
+  expect_error(plot_cells(s, CD4, CD8, color = condition), "style = \"contour\"")
   expect_error(plot_cells(s, CD4, color = nope), "Can't find column")
 })
 
@@ -190,4 +195,26 @@ test_that("several populations are stacked with a population column", {
   expect_equal(length(two_d$layers), 1)
   expect_error(plot_cells(s, CD4, gating = g, population = c("CD4 T", "CD4 T")), "different populations")
   expect_error(plot_cells(s, CD4, population = "CD4 T"), "No gating")
+})
+
+test_that("gate labels follow the font size of theme_cyto()", {
+  s <- cluster_samples()
+  p <- plot_cells(s, CD4, CD8, gating = cluster_gating(), population = "Cells")
+  size <- function(p) label_data(p)$size[1]
+  expect_equal(size(p), 7 / ggplot2::.pt)
+  expect_equal(size(theme_cyto(p, fontsize = 11)), 11 / ggplot2::.pt)
+})
+
+test_that("plots use the gating's channel settings before gate transforms", {
+  s <- cluster_samples()
+  g <- new_gating() |>
+    add_gate("P", gate_polygon(CD4, CD8, data.frame(x = c(1, 100, 100), y = c(1, 1, 100)),
+                               x_transform = transform_logicle(w = 1.2))) |>
+    add_population("P", "P") |>
+    adjust_channel(CD4, transform = transform_logicle(w = 0.3), decades = c(2, 4))
+  p <- plot_cells(s[1, ], CD4, CD8, gating = g)
+  expect_equal(built(p)$layout$panel_scales_x[[1]]$get_transformation()$params$w, 0.3)
+  expect_equal(p$tidyplot$limits_x, c(-100, 1e4))
+  # The gate still counts events in its own space.
+  expect_equal(g$gates$x_w, 1.2)
 })

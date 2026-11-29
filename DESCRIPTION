@@ -21,6 +21,7 @@ Imports:
     ggplot2 (>= 4.0.0),
     grDevices,
     grid,
+    isoband,
     pillar,
     rlang,
     scales,
@@ -30,6 +31,8 @@ Imports:
     vctrs
 Suggests:
     dplyr,
+    miniUI,
+    shiny,
     testthat (>= 3.0.0),
     tidylayouts
 Remotes:

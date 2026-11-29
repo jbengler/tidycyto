@@ -14,7 +14,10 @@
 # exchanged).
 gates_for_plot <- function(gating, parent, x, y, selection = TRUE) {
   if (isFALSE(selection) || nrow(gating$gates) == 0) {
-    return(gating$gates[0, ])
+    # Same columns as the full result, so callers can rely on `swapped`.
+    none <- gating$gates[0, ]
+    none$swapped <- logical()
+    return(none)
   }
   pops <- gating$populations
   next_gates <- character()
@@ -50,13 +53,18 @@ gates_for_plot <- function(gating, parent, x, y, selection = TRUE) {
   g
 }
 
-# Transform of a plot axis: explicit, or from a drawn gate, or from the
-# gating's channel defaults, or estimated from the data.
+# Transform of a plot axis: explicit, or the gating's channel setting (one per
+# channel for the whole experiment), or that of a drawn gate, or estimated
+# from the data. Gate outlines are drawn correctly on any of these.
 pick_transform <- function(spec, info, values, gating, drawn, axis) {
   if (!identical(spec, "auto") || is.null(gating)) {
     return(resolve_transform(spec, info, values))
   }
   channel <- info$name
+  ch <- gating$channels[gating$channels$channel == channel, , drop = FALSE]
+  if (nrow(ch) == 1) {
+    return(transform_from_row(ch, ""))
+  }
   for (i in seq_len(nrow(drawn))) {
     row <- drawn[i, ]
     # The gate's own axis that lies on this plot axis.
@@ -64,10 +72,6 @@ pick_transform <- function(spec, info, values, gating, drawn, axis) {
     if (isTRUE(row[[substr(prefix, 1, 1)]] == channel)) {
       return(transform_from_row(row, prefix))
     }
-  }
-  ch <- gating$channels[gating$channels$channel == channel, , drop = FALSE]
-  if (nrow(ch) == 1) {
-    return(transform_from_row(ch, ""))
   }
   resolve_transform("auto", info, values)
 }
@@ -228,7 +232,8 @@ add_gate_layers <- function(plot, data, gating, drawn, x_tr, y_tr, x_limits, y_l
         # Interval brackets have room for one line; elsewhere the name goes on
         # top, which is half as wide.
         sep = if (pos$type[k] == "interval") " " else "\n",
-        colour = "black", size = 7 / ggplot2::.pt, lineheight = 0.9, na.rm = TRUE,
+        # Size comes from the theme (`from_theme(fontsize)`), set by theme_cyto().
+        colour = "black", lineheight = 0.9, na.rm = TRUE,
         # Semi-transparent white box, so labels stay readable on the density.
         fill = grDevices::adjustcolor("white", alpha.f = 0.7),
         border.colour = NA, label.r = grid::unit(0, "pt"),
