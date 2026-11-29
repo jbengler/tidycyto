@@ -1,5 +1,5 @@
 test_that("parent choices list every step of the tree", {
-  g <- cluster_gating()
+  g <- cluster_workspace()
   ch <- parent_choices(g)
   expect_equal(unname(ch[1]), "")
   expect_equal(names(ch)[1], "All events")
@@ -28,7 +28,7 @@ test_that("draft_gate builds gates only when the drawing is complete", {
 })
 
 test_that("commit_gate adds gates with a cell type, edits and deletes", {
-  g <- cluster_gating()
+  g <- cluster_workspace()
   new <- commit_gate(g, gate_interval(CD8, min = 500), "Cells", name = "CD8+")
   expect_true("CD8+" %in% new$gates$gate)
   expect_equal(new$populations$gate[new$populations$population == "CD8+"], c("Cells", "CD8+"))
@@ -46,7 +46,7 @@ test_that("commit_gate adds gates with a cell type, edits and deletes", {
 })
 
 test_that("save dialog helpers pick sensible defaults", {
-  g <- cluster_gating()
+  g <- cluster_workspace()
   expect_equal(replaceable_gates(g, "Cells", "CD4", "CD8", "quadrant"), "CD4+CD8+")
   expect_equal(replaceable_gates(g, "Cells", "CD4", "CD8", "polygon"), character())
   expect_equal(replaceable_gates(g, "Cells", "CD4", "", "interval"), "CD4+")
@@ -61,7 +61,7 @@ test_that("save dialog helpers pick sensible defaults", {
 
 test_that("gate outlines are thicker in the gadget", {
   s <- cluster_samples()
-  p <- plot_cells(s, FSC_A, SSC_A, gating = cluster_gating())
+  p <- plot_cells(s, FSC_A, SSC_A, workspace = cluster_workspace())
   path <- function(p) Filter(function(l) inherits(l$geom, "GeomPath") && ".gx" %in% names(l$data), p$layers)[[1]]
   expect_equal(path(p)$aes_params$linewidth, 0.3)
   expect_equal(path(emphasize_gates(p))$aes_params$linewidth, 0.9)
@@ -79,7 +79,7 @@ test_that("the gadget server saves, replaces and deletes proposed gates", {
   skip_if_not_installed("shiny")
   skip_if_not_installed("miniUI")
   s <- cluster_samples()
-  app <- gadget_app(s, cluster_gating(), max_events = 1000)
+  app <- gadget_app(s, cluster_workspace(), max_events = 1000)
   shiny::testServer(app$server, {
     session$setInputs(parent = "Cells", x = "CD4", y = "CD8", type = "rectangle", view = "", split = "sample")
     tr <- transforms()
@@ -88,10 +88,10 @@ test_that("the gadget server saves, replaces and deletes proposed gates", {
     expect_s3_class(state$pending$gate, "tidycyto_gate")
     # A new gate needs a name.
     session$setInputs(save_mode = "new", save_name = "", save_confirm = 1)
-    expect_false("CD4 box" %in% state$gating$gates$gate)
+    expect_false("CD4 box" %in% state$workspace$gates$gate)
     session$setInputs(save_name = "CD4 box", save_confirm = 2)
-    expect_true("CD4 box" %in% state$gating$gates$gate)
-    expect_equal(get_frequencies(s, "CD4 box", gating = state$gating)$count, c(300L, 300L))
+    expect_true("CD4 box" %in% state$workspace$gates$gate)
+    expect_equal(get_frequencies(s, "CD4 box", workspace = state$workspace)$count, c(300L, 300L))
     expect_equal(on_plot(), c("CD4+CD8+", "CD4 box"))
 
     # Drawing on one sample and replacing the gate only for it.
@@ -99,13 +99,13 @@ test_that("the gadget server saves, replaces and deletes proposed gates", {
     expect_equal(view_sample(), "s2")
     session$setInputs(proposal = box(20000))
     session$setInputs(save_mode = "replace", save_replace = "CD4 box", save_scope = "sample", save_confirm = 3)
-    expect_equal(get_frequencies(s, "CD4 box", gating = state$gating)$count, c(300L, 0L))
+    expect_equal(get_frequencies(s, "CD4 box", workspace = state$workspace)$count, c(300L, 0L))
 
     # Deleting removes the gate and its cell type.
     session$setInputs(delete = 1)
     session$setInputs(delete_gate = "CD4 box", delete_confirm = 1)
-    expect_false("CD4 box" %in% state$gating$gates$gate)
-    expect_false("CD4 box" %in% state$gating$populations$population)
+    expect_false("CD4 box" %in% state$workspace$gates$gate)
+    expect_false("CD4 box" %in% state$workspace$populations$population)
   })
 })
 
@@ -132,7 +132,7 @@ test_that("R checks every proposed gate", {
 })
 
 test_that("edits keep unmoved points and panel edges exactly", {
-  g <- add_gate(cluster_gating(), "R", gate_rectangle(CD4, CD8, xmin = 1234.567, xmax = Inf, ymin = -50, ymax = 300))
+  g <- add_gate(cluster_workspace(), "R", gate_rectangle(CD4, CD8, xmin = 1234.567, xmax = Inf, ymin = -50, ymax = 300))
   tr <- list(x = transform_logicle(w = 0.8), y = transform_logicle(w = 0.8))
   ranges <- list(x = c(0, 4.5), y = c(0, 4.5))
   info <- edit_start(g, "R", NULL, tr, ranges)
@@ -154,7 +154,7 @@ test_that("edits keep unmoved points and panel edges exactly", {
 })
 
 test_that("polygons drawn on other axis settings get axis maps for the browser", {
-  g <- add_gate(cluster_gating(), "P", gate_polygon(CD4, CD8, data.frame(x = c(100, 5000, 5000), y = c(100, 100, 5000)),
+  g <- add_gate(cluster_workspace(), "P", gate_polygon(CD4, CD8, data.frame(x = c(100, 5000, 5000), y = c(100, 100, 5000)),
                                                      x_transform = transform_logicle(w = 0.5),
                                                      y_transform = transform_logicle(w = 0.8)))
   tr <- list(x = transform_logicle(w = 0.8), y = transform_logicle(w = 0.8))
@@ -171,15 +171,15 @@ test_that("new quadrant gates are named in the save dialog", {
   skip_if_not_installed("shiny")
   skip_if_not_installed("miniUI")
   s <- cluster_samples()
-  app <- gadget_app(s, new_gating(s), max_events = 1000)
+  app <- gadget_app(s, new_workspace(s), max_events = 1000)
   shiny::testServer(app$server, {
     session$setInputs(parent = "", x = "CD4", y = "CD8", type = "quadrant", view = "", split = "sample")
     tr <- transforms()
     session$setInputs(proposal = propose("quadrant", tr$x$transform(1000), tr$y$transform(1000)))
     session$setInputs(save_mode = "new", save_q1 = "DP", save_q2 = "CD8 SP", save_q3 = "DN", save_q4 = "CD4 SP",
                       save_confirm = 1)
-    expect_equal(state$gating$gates$gate, c("DP", "CD8 SP", "DN", "CD4 SP"))
-    expect_equal(get_frequencies(s, "CD4 SP", gating = state$gating)$count, c(300L, 300L))
+    expect_equal(state$workspace$gates$gate, c("DP", "CD8 SP", "DN", "CD4 SP"))
+    expect_equal(get_frequencies(s, "CD4 SP", workspace = state$workspace)$count, c(300L, 300L))
   })
 })
 
@@ -187,8 +187,8 @@ test_that("the gadget works from scratch, without any gates", {
   skip_if_not_installed("shiny")
   skip_if_not_installed("miniUI")
   s <- cluster_samples()
-  expect_equal(editable_gates(new_gating(), "", "FSC_A", "SSC_A"), character())
-  app <- gadget_app(s, new_gating(s), max_events = 1000)
+  expect_equal(editable_gates(new_workspace(), "", "FSC_A", "SSC_A"), character())
+  app <- gadget_app(s, new_workspace(s), max_events = 1000)
   shiny::testServer(app$server, {
     session$setInputs(parent = "", x = "FSC_A", y = "SSC_A", type = "rectangle", view = "", split = "sample")
     # Plots render without gates.
@@ -203,10 +203,10 @@ test_that("the gadget works from scratch, without any gates", {
     expect_equal(state$message, "Draw the gate first.")
     session$setInputs(proposal = propose("rectangle", c(5e4, 2e5), c(1e4, 9e4)))
     session$setInputs(save_mode = "new", save_name = "Cells", save_confirm = 1)
-    expect_equal(state$gating$gates$gate, "Cells")
-    expect_equal(state$gating$populations$population, "Cells")
-    expect_equal(get_frequencies(s, "Cells", gating = state$gating)$count, c(900L, 900L))
-    expect_true("Cells" %in% parent_choices(state$gating))
+    expect_equal(state$workspace$gates$gate, "Cells")
+    expect_equal(state$workspace$populations$population, "Cells")
+    expect_equal(get_frequencies(s, "Cells", workspace = state$workspace)$count, c(900L, 900L))
+    expect_true("Cells" %in% parent_choices(state$workspace))
     expect_equal(on_plot(), "Cells")
     # Nothing to delete on another plot.
     session$setInputs(x = "CD4", y = "CD8")
@@ -215,25 +215,25 @@ test_that("the gadget works from scratch, without any gates", {
   })
 })
 
-test_that("the axes column changes the channel settings of the gating", {
+test_that("the axes column changes the channel settings of the workspace", {
   skip_if_not_installed("shiny")
   skip_if_not_installed("miniUI")
   s <- cluster_samples()
-  app <- gadget_app(s, new_gating(s), max_events = 1000)
+  app <- gadget_app(s, new_workspace(s), max_events = 1000)
   shiny::testServer(app$server, {
     session$setInputs(parent = "", x = "CD4", y = "CD8", type = "polygon", view = "", split = "sample")
     expect_match(as.character(output$x_axis$html), "Biexponential")
     # The w slider applies once it has been still for a moment.
     session$setInputs(x_w = 1.2)
     session$elapse(600)
-    expect_equal(state$gating$channels$w[state$gating$channels$channel == "CD4"], 1.2)
+    expect_equal(state$workspace$channels$w[state$workspace$channels$channel == "CD4"], 1.2)
     expect_equal(transforms()$x$params$w, 1.2)
     # Reset restores the estimated w and leaves a range set in R alone.
-    state$gating <- adjust_channel(state$gating, CD4, decades = c(2, 4))
+    state$workspace <- adjust_channel(state$workspace, CD4, decades = c(2, 4))
     session$setInputs(x_reset = 1)
-    expect_equal(state$gating$channels$w[state$gating$channels$channel == "CD4"],
+    expect_equal(state$workspace$channels$w[state$workspace$channels$channel == "CD4"],
                  estimate_logicle(get_cells(s, CD4)$CD4))
-    expect_equal(channel_decades(state$gating, "CD4"), c(2, 4))
+    expect_equal(channel_decades(state$workspace, "CD4"), c(2, 4))
     # Scatter channels are linear and have no adjustments.
     session$setInputs(x = "FSC_A", y = "SSC_A")
     expect_match(as.character(output$x_axis$html), "Linear")
@@ -244,7 +244,7 @@ test_that("clicking a sample panel switches to drawing on it", {
   skip_if_not_installed("shiny")
   skip_if_not_installed("miniUI")
   s <- cluster_samples()
-  app <- gadget_app(s, cluster_gating(), max_events = 1000)
+  app <- gadget_app(s, cluster_workspace(), max_events = 1000)
   shiny::testServer(app$server, {
     session$setInputs(parent = "", x = "FSC_A", y = "SSC_A", type = "polygon",
                       view = "", split = "sample", show_panels = TRUE)
@@ -257,7 +257,7 @@ test_that("the Display dropdown switches the plot style", {
   skip_if_not_installed("shiny")
   skip_if_not_installed("miniUI")
   s <- cluster_samples()
-  app <- gadget_app(s, cluster_gating(), max_events = 1000)
+  app <- gadget_app(s, cluster_workspace(), max_events = 1000)
   shiny::testServer(app$server, {
     session$setInputs(parent = "Cells", x = "CD4", y = "CD8", type = "polygon",
                       view = "", split = "sample", style = "contour")
@@ -281,7 +281,7 @@ test_that("gate labels are drawn by R, with click areas from the browser", {
   skip_if_not_installed("shiny")
   skip_if_not_installed("miniUI")
   s <- cluster_samples()
-  app <- gadget_app(s, cluster_gating(), max_events = 1000)
+  app <- gadget_app(s, cluster_workspace(), max_events = 1000)
   shiny::testServer(app$server, {
     session$setInputs(parent = "Cells", x = "CD4", y = "CD8", type = "polygon", view = "", split = "sample")
     # The numbers are in the plot.
@@ -310,7 +310,7 @@ test_that("a gate label's menu shows its population or deletes it", {
   skip_if_not_installed("shiny")
   skip_if_not_installed("miniUI")
   s <- cluster_samples()
-  app <- gadget_app(s, cluster_gating(), max_events = 1000)
+  app <- gadget_app(s, cluster_workspace(), max_events = 1000)
   shiny::testServer(app$server, {
     session$setInputs(parent = "Cells", x = "CD4", y = "CD8", type = "polygon", view = "", split = "sample")
     # A gate that is a cell type step: updateSelectInput() only sends a message.
@@ -320,7 +320,7 @@ test_that("a gate label's menu shows its population or deletes it", {
     expect_match(state$message, "not part of a cell type")
     expect_no_error(session$setInputs(label_action = list(gate = "CD4+CD8+", action = "delete")))
     session$setInputs(delete_gate = "CD4+CD8+", delete_confirm = 1)
-    expect_false("CD4+CD8+" %in% state$gating$gates$gate)
+    expect_false("CD4+CD8+" %in% state$workspace$gates$gate)
     expect_no_error(session$setInputs(parent_up = 1))
   })
 })
@@ -329,7 +329,7 @@ test_that("Edit in a label's menu replaces the gate with the moved points", {
   skip_if_not_installed("shiny")
   skip_if_not_installed("miniUI")
   s <- cluster_samples()
-  app <- gadget_app(s, cluster_gating(), max_events = 1000)
+  app <- gadget_app(s, cluster_workspace(), max_events = 1000)
   shiny::testServer(app$server, {
     session$setInputs(parent = "Cells", x = "CD4", y = "CD8", type = "polygon", view = "s2", split = "sample")
     session$setInputs(label_action = list(gate = "CD4-CD8-", action = "edit"))
@@ -345,14 +345,14 @@ test_that("Edit in a label's menu replaces the gate with the moved points", {
     session$setInputs(proposal = moved)
     expect_equal(state$pending$edit, "CD4+CD8+")
     session$setInputs(save_mode = "replace", save_replace = "CD4+CD8+", save_scope = "sample", save_confirm = 1)
-    v <- state$gating$vertices
+    v <- state$workspace$vertices
     expect_equal(nrow(v[v$gate == "CD4+CD8+" & v$sample %in% "s2", ]), 1)
     expect_null(state$editing)
   })
 })
 
 test_that("deleting a gate keeps the population shown", {
-  g <- cluster_gating()
+  g <- cluster_workspace()
   # A kept path stays a choice while its gates exist.
   gone <- delete_gate(g, "CD4-CD8+")
   expect_false("Cells > CD4-CD8+" %in% parent_choices(gone))
@@ -362,19 +362,19 @@ test_that("deleting a gate keeps the population shown", {
   skip_if_not_installed("shiny")
   skip_if_not_installed("miniUI")
   s <- cluster_samples()
-  app <- gadget_app(s, cluster_gating(), max_events = 1000)
+  app <- gadget_app(s, cluster_workspace(), max_events = 1000)
   shiny::testServer(app$server, {
     session$setInputs(parent = "Cells > CD4-CD8+", x = "FSC_A", y = "SSC_A", type = "rectangle",
                       view = "", split = "sample")
     session$setInputs(proposal = propose("rectangle", c(5e4, 2e5), c(1e4, 9e4)))
     session$setInputs(save_mode = "new", save_name = "Big", save_confirm = 1)
-    expect_true("Big" %in% state$gating$gates$gate)
+    expect_true("Big" %in% state$workspace$gates$gate)
     session$setInputs(delete = 1)
     session$setInputs(delete_gate = "Big", delete_confirm = 1)
-    expect_false("Big" %in% state$gating$gates$gate)
+    expect_false("Big" %in% state$workspace$gates$gate)
     expect_equal(state$keep, "Cells > CD4-CD8+")
     # The other gates are untouched.
-    expect_setequal(state$gating$gates$gate, cluster_gating()$gates$gate)
+    expect_setequal(state$workspace$gates$gate, cluster_workspace()$gates$gate)
   })
 })
 
@@ -382,7 +382,7 @@ test_that("the same channel on x and y gives a message, not a crash", {
   skip_if_not_installed("shiny")
   skip_if_not_installed("miniUI")
   s <- cluster_samples()
-  app <- gadget_app(s, cluster_gating(), max_events = 1000)
+  app <- gadget_app(s, cluster_workspace(), max_events = 1000)
   shiny::testServer(app$server, {
     session$setInputs(parent = "Cells", x = "CD4", y = "CD4", type = "polygon", view = "", split = "sample")
     expect_error(output$main, "same channel")

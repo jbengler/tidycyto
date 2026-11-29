@@ -4,11 +4,11 @@
 # units, plus the axis transforms it was drawn in. It knows nothing about the
 # hierarchy; cell types are paths through gates (see add_population()).
 # Constructors return a `tidycyto_gate`, which add_gate() turns into rows of
-# the gating tables.
+# the workspace tables.
 
 #' Gates
 #'
-#' Gates describe a region in one or two channels. They are added to a gating
+#' Gates describe a region in one or two channels. They are added to a workspace
 #' with [add_gate()] and combined into cell types with [add_population()].
 #'
 #' * `gate_polygon()`: any polygon, the most common gate.
@@ -20,7 +20,7 @@
 #' Coordinates are given in linear data units, as in [get_cells()]. A gate is
 #' evaluated in the display space it was drawn in: a polygon is straight-edged
 #' on the axis transforms given here, or, if `NULL`, on the channel transforms
-#' of the gating it is added to.
+#' of the workspace it is added to.
 #'
 #' @param x,y Channels, as names or strings (see [get_channels()]).
 #' @param vertices Polygon corners: a data frame or matrix with two columns
@@ -33,7 +33,7 @@
 #'   channels, such as `"CD4+CD8+"`.
 #' @param x_transform,y_transform Transforms the gate was drawn in, from
 #'   [transform_logicle()] or [transform_arcsinh()], or `"linear"`. `NULL`
-#'   uses the channel transform of the gating.
+#'   uses the channel transform of the workspace.
 #'
 #' @returns A gate object.
 #' @examples

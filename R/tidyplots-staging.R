@@ -34,6 +34,8 @@
 #'   Moore (2006), as implemented in FlowJo and FACSDiva ("biexponential").
 #' * `transform_arcsinh()` is `asinh(x / cofactor)`, common in mass and
 #'   spectral cytometry.
+#' * `transform_linear()` leaves values as they are (scatter and time
+#'   channels); `t` is the top of its scale.
 #'
 #' @param t Top of scale: the largest data value, usually the channel range
 #'   (for example 262144 for BD instruments).
@@ -117,6 +119,13 @@ axis_transform <- function(transform, axis) {
 
 linear_transform <- function(t = 262144) {
   build_transform(list(type = "linear", t = t))
+}
+
+#' @rdname transform_logicle
+#' @export
+transform_linear <- function(t = 262144) {
+  check_positive(t)
+  linear_transform(t)
 }
 
 # TIDYPLOTS: move to tidyplots (R/transforms.R)

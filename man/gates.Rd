@@ -40,7 +40,7 @@ gate_quadrant(
 
 \item{x_transform, y_transform}{Transforms the gate was drawn in, from
 \code{\link[=transform_logicle]{transform_logicle()}} or \code{\link[=transform_arcsinh]{transform_arcsinh()}}, or \code{"linear"}. \code{NULL}
-uses the channel transform of the gating.}
+uses the channel transform of the workspace.}
 
 \item{xmin, xmax, ymin, ymax}{Rectangle bounds. Infinite bounds are allowed.}
 
@@ -56,7 +56,7 @@ channels, such as \code{"CD4+CD8+"}.}
 A gate object.
 }
 \description{
-Gates describe a region in one or two channels. They are added to a gating
+Gates describe a region in one or two channels. They are added to a workspace
 with \code{\link[=add_gate]{add_gate()}} and combined into cell types with \code{\link[=add_population]{add_population()}}.
 }
 \details{
@@ -71,7 +71,7 @@ with \code{\link[=add_gate]{add_gate()}} and combined into cell types with \code
 Coordinates are given in linear data units, as in \code{\link[=get_cells]{get_cells()}}. A gate is
 evaluated in the display space it was drawn in: a polygon is straight-edged
 on the axis transforms given here, or, if \code{NULL}, on the channel transforms
-of the gating it is added to.
+of the workspace it is added to.
 }
 \examples{
 gate_polygon(CD4, Foxp3, data.frame(

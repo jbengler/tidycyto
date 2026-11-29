@@ -125,8 +125,8 @@ cluster_samples <- function(env = parent.frame()) {
   read_fcs(dir)
 }
 
-cluster_gating <- function() {
-  new_gating() |>
+cluster_workspace <- function() {
+  new_workspace() |>
     add_gate("Cells", gate_rectangle(FSC_A, SSC_A, xmin = 5e4)) |>
     add_gate(gate = gate_quadrant(CD4, CD8, center = c(1000, 1000))) |>
     add_gate("CD4+", gate_interval(CD4, min = 1000)) |>

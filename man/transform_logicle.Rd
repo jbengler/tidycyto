@@ -3,11 +3,14 @@
 \name{transform_logicle}
 \alias{transform_logicle}
 \alias{transform_arcsinh}
+\alias{transform_linear}
 \title{Logicle and arcsinh transforms}
 \usage{
 transform_logicle(t = 262144, w = 0.5, m = 4.5, a = 0)
 
 transform_arcsinh(cofactor = 150, t = 262144)
+
+transform_linear(t = 262144)
 }
 \arguments{
 \item{t}{Top of scale: the largest data value, usually the channel range
@@ -41,6 +44,8 @@ so they work with any tidyplots axis verb:
 Moore (2006), as implemented in FlowJo and FACSDiva ("biexponential").
 \item \code{transform_arcsinh()} is \code{asinh(x / cofactor)}, common in mass and
 spectral cytometry.
+\item \code{transform_linear()} leaves values as they are (scatter and time
+channels); \code{t} is the top of its scale.
 }
 }
 \examples{

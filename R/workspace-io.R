@@ -1,47 +1,48 @@
-#' Write and read gatings
+#' Write and read workspaces
 #'
-#' A gating is saved as a folder of four CSV files, one per table:
+#' A workspace is saved as a folder of four CSV files, one per table:
 #' `gates.csv`, `vertices.csv`, `populations.csv` and `channels.csv`. The files
 #' are readable, diffable in git and editable in a spreadsheet. Numbers are
-#' written with full precision, so a gating read back is identical.
+#' written with full precision, so a workspace read back is identical.
 #'
-#' Keep alternative analyses in separate folders and swap them by reading a
-#' different folder. A gating is also an ordinary R object, so [saveRDS()]
-#' works as well.
+#' The saved workspace is the record of an analysis: [edit_workspace()] and the
+#' verbs change the workspace in R, and nothing is saved until you write it.
+#' Keep versions in separate folders (`"workspace_v1"`, `"workspace_v2"`) or
+#' under git, and attach one with `set_workspace(samples, "workspace_v2")`.
 #'
-#' @param x A gating from [new_gating()], or a tibble of samples with an
-#'   attached gating (see [set_gating()]).
-#' @param dir Folder to write to or read from. `write_gating()` creates it if
-#'   needed and overwrites existing gating files in it.
-#' @returns `write_gating()` returns `x`, invisibly. `read_gating()`
-#'   returns a gating.
+#' @param x A workspace from [new_workspace()], or a tibble of samples with an
+#'   attached workspace (see [set_workspace()]).
+#' @param dir Folder to write to or read from. `write_workspace()` creates it if
+#'   needed and overwrites existing workspace files in it.
+#' @returns `write_workspace()` returns `x`, invisibly. `read_workspace()`
+#'   returns a workspace.
 #' @examples
-#' g <- new_gating() |>
+#' g <- new_workspace() |>
 #'   add_gate("CD4+", gate_interval(CD4, min = 3000)) |>
 #'   add_population("CD4 T cells", "CD4+")
-#' dir <- file.path(tempdir(), "gating")
-#' write_gating(g, dir)
-#' identical(read_gating(dir), g)
+#' dir <- file.path(tempdir(), "workspace")
+#' write_workspace(g, dir)
+#' identical(read_workspace(dir), g)
 #' @export
-write_gating <- function(x, dir) {
-  gating <- if (is_gating(x)) x else resolve_gating(check_samples(x), NULL)
+write_workspace <- function(x, dir) {
+  workspace <- if (is_workspace(x)) x else resolve_workspace(check_samples(x), NULL)
   if (!is.character(dir) || length(dir) != 1 || is.na(dir)) {
     cli::cli_abort("{.arg dir} must be a single folder path.")
   }
   dir.create(dir, showWarnings = FALSE, recursive = TRUE)
-  for (table in gating_tables) {
-    write_table(gating[[table]], file.path(dir, paste0(table, ".csv")))
+  for (table in workspace_tables) {
+    write_table(workspace[[table]], file.path(dir, paste0(table, ".csv")))
   }
   invisible(x)
 }
 
-#' @rdname write_gating
+#' @rdname write_workspace
 #' @export
-read_gating <- function(dir) {
+read_workspace <- function(dir) {
   if (!is.character(dir) || length(dir) != 1 || is.na(dir) || !dir.exists(dir)) {
     cli::cli_abort("Can't find folder {.file {dir}}.")
   }
-  files <- file.path(dir, paste0(gating_tables, ".csv"))
+  files <- file.path(dir, paste0(workspace_tables, ".csv"))
   missing <- basename(files[!file.exists(files)])
   if (length(missing) > 0) {
     cli::cli_abort("{cli::qty(missing)}{.file {dir}} has no file{?s} {.file {missing}}.")
@@ -52,13 +53,13 @@ read_gating <- function(dir) {
     populations = empty_populations(),
     channels = empty_channels()
   )
-  tables <- lapply(gating_tables, function(table) read_table(file.path(dir, paste0(table, ".csv")), templates[[table]]))
-  names(tables) <- gating_tables
-  gating <- new_gating_object(tables$gates, tables$vertices, tables$populations, tables$channels)
-  validate_gating(gating, source = dir)
+  tables <- lapply(workspace_tables, function(table) read_table(file.path(dir, paste0(table, ".csv")), templates[[table]]))
+  names(tables) <- workspace_tables
+  workspace <- new_workspace_object(tables$gates, tables$vertices, tables$populations, tables$channels)
+  validate_workspace(workspace, source = dir)
 }
 
-gating_tables <- c("gates", "vertices", "populations", "channels")
+workspace_tables <- c("gates", "vertices", "populations", "channels")
 
 write_table <- function(df, file) {
   out <- as.data.frame(df)
@@ -93,9 +94,7 @@ format_exact <- function(x) {
 read_table <- function(file, template, call = rlang::caller_env()) {
   classes <- vapply(template, function(col) class(col)[1], character(1))
   header <- names(utils::read.csv(file, nrows = 1, check.names = FALSE, fileEncoding = "UTF-8"))
-  # Columns added in later versions are filled in for older files.
-  optional <- c("decades_neg", "decades_pos")
-  missing <- setdiff(names(template), c(header, optional))
+  missing <- setdiff(names(template), header)
   if (length(missing) > 0) {
     cli::cli_abort("{.file {file}} lacks column{?s} {.field {missing}}.", call = call)
   }
@@ -107,31 +106,28 @@ read_table <- function(file, template, call = rlang::caller_env()) {
     stringsAsFactors = FALSE,
     fileEncoding = "UTF-8"
   )
-  for (col in setdiff(names(template), names(df))) {
-    df[[col]] <- rep(NA_real_, nrow(df))
-  }
   tibble::as_tibble(df[names(template)])
 }
 
-# Consistency of the four tables, for gatings read from disk or edited by hand.
-validate_gating <- function(gating, source = NULL, call = rlang::caller_env()) {
-  where <- if (is.null(source)) "The gating" else paste0("The gating in {.file ", source, "}")
+# Consistency of the four tables, for workspaces read from disk or edited by hand.
+validate_workspace <- function(workspace, source = NULL, call = rlang::caller_env()) {
+  where <- if (is.null(source)) "The workspace" else paste0("The workspace in {.file ", source, "}")
   problem <- function(msg) cli::cli_abort(paste(where, msg), call = call)
-  g <- gating$gates
+  g <- workspace$gates
   if (anyDuplicated(g$gate)) {
     problem("has duplicated gate names.")
   }
   if (!all(g$type %in% c("polygon", "rectangle", "interval", "quadrant"))) {
     problem("has unknown gate types.")
   }
-  if (!all(gating$vertices$gate %in% g$gate)) {
+  if (!all(workspace$vertices$gate %in% g$gate)) {
     problem("has vertices of unknown gates.")
   }
-  if (!all(g$gate %in% gating$vertices$gate[is.na(gating$vertices$sample)])) {
+  if (!all(g$gate %in% workspace$vertices$gate[is.na(workspace$vertices$sample)])) {
     problem("has gates without default vertices.")
   }
-  if (!all(gating$populations$gate %in% g$gate)) {
+  if (!all(workspace$populations$gate %in% g$gate)) {
     problem("has populations that use unknown gates.")
   }
-  gating
+  workspace
 }

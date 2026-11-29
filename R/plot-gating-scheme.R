@@ -7,7 +7,7 @@
 #' (see [plot_cells()]); filter `data` to show one sample.
 #'
 #' * With `population = NULL`, the whole gating tree: one row per level of the
-#'   tree, so every cell type of the gating can be traced back to all events.
+#'   tree, so every cell type of the workspace can be traced back to all events.
 #' * With a population, only its path: one panel per step, from all events to
 #'   this population, showing only the gates on the path.
 #'
@@ -19,8 +19,8 @@
 #' quadrants of a quadrant gate, are drawn in one panel.
 #'
 #' @param data A tibble of samples from [read_fcs()].
-#' @param gating A gating from [new_gating()]. `NULL` uses the gating attached
-#'   to `data` with [set_gating()].
+#' @param workspace A workspace from [new_workspace()]. `NULL` uses the workspace attached
+#'   to `data` with [set_workspace()].
 #' @param population `NULL` for the whole tree, or a cell type or path (see
 #'   [get_frequencies()]) for one path.
 #' @param rows A column of `data` to split rows by, such as `condition` or
@@ -46,11 +46,11 @@
 #'   plot_gating_scheme()
 #' }
 #' @export
-plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NULL, gating = NULL,
+plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NULL, workspace = NULL,
                                width = 40, height = 40, ...) {
   rlang::check_installed("tidylayouts", reason = "to arrange the gating scheme.")
   data <- check_samples(data)
-  gating <- resolve_gating(data, gating)
+  workspace <- resolve_workspace(data, workspace)
   rows <- rlang::enquo(rows)
   split <- !rlang::quo_is_null(rows)
   if (split) {
@@ -61,12 +61,12 @@ plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NUL
   }
 
   panels <- if (is.null(population)) {
-    tree_panels(gating)
+    tree_panels(workspace)
   } else {
-    path_panels(gating, resolve_population(gating, population)$steps)
+    path_panels(workspace, resolve_population(workspace, population)$steps)
   }
   if (length(panels) == 0) {
-    cli::cli_abort(c("The gating has no cell types to draw.", "i" = "Add them with {.fn add_population}."))
+    cli::cli_abort(c("The workspace has no cell types to draw.", "i" = "Add them with {.fn add_population}."))
   }
   if (!is.null(steps)) {
     shown <- unique(unlist(lapply(panels, `[[`, "gates")))
@@ -86,7 +86,7 @@ plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NUL
       data,
       x = !!p$x,
       y = !!p$y,
-      gating = gating,
+      workspace = workspace,
       population = p$population,
       gates = p$gates,
       ...
@@ -126,34 +126,34 @@ plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NUL
 # One panel per parent population and pair of channels. Each panel: the
 # parent (path string or NULL), its title, the channels, the gates to draw and
 # its depth in the tree (for the layout).
-tree_panels <- function(gating) {
-  pops <- gating$populations
+tree_panels <- function(workspace) {
+  pops <- workspace$populations
   panels <- list()
   for (p in unique(pops$population)) {
     s <- pops[pops$population == p, , drop = FALSE]
     s <- s[order(s$step), , drop = FALSE]
     steps <- data.frame(gate = s$gate, negate = s$negate, stringsAsFactors = FALSE)
     for (i in seq_len(nrow(steps))) {
-      panels <- add_panel(panels, gating, steps[seq_len(i - 1), , drop = FALSE], steps$gate[i], depth = i)
+      panels <- add_panel(panels, workspace, steps[seq_len(i - 1), , drop = FALSE], steps$gate[i], depth = i)
     }
   }
   unname(panels)
 }
 
-path_panels <- function(gating, steps) {
+path_panels <- function(workspace, steps) {
   panels <- list()
   for (i in seq_len(nrow(steps))) {
-    panels <- add_panel(panels, gating, steps[seq_len(i - 1), , drop = FALSE], steps$gate[i], depth = 1L)
+    panels <- add_panel(panels, workspace, steps[seq_len(i - 1), , drop = FALSE], steps$gate[i], depth = 1L)
   }
   unname(panels)
 }
 
-add_panel <- function(panels, gating, parent, gate, depth) {
-  row <- gating$gates[gating$gates$gate == gate, , drop = FALSE]
+add_panel <- function(panels, workspace, parent, gate, depth) {
+  row <- workspace$gates[workspace$gates$gate == gate, , drop = FALSE]
   channels <- if (is.na(row$y)) row$x else sort(c(row$x, row$y))
   parent_label <- if (nrow(parent) == 0) NULL else path_label(parent$gate, parent$negate)
   key <- paste(c(parent_label %||% "", channels), collapse = "|")
-  members <- gating$gates$gate[gating$gates$gate_set == row$gate_set]
+  members <- workspace$gates$gate[workspace$gates$gate_set == row$gate_set]
   if (!is.null(panels[[key]])) {
     panels[[key]]$gates <- union(panels[[key]]$gates, members)
     return(panels)

@@ -15,7 +15,7 @@ example \code{c("TUBE NAME", "EXPERIMENT NAME")}. Matched case-insensitively;
 column names are made syntactic (\verb{TUBE NAME} becomes \code{tube_name}).}
 }
 \value{
-A cytometry tibble (see \code{\link[=set_gating]{set_gating()}}) with one row per file and
+A cytometry tibble (see \code{\link[=set_workspace]{set_workspace()}}) with one row per file and
 the columns:
 \itemize{
 \item \code{sample}: file name without extension.

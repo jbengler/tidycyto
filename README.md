@@ -48,7 +48,7 @@ library(dplyr)
 samples <- read_fcs("demo_files", keywords = "TUBE NAME")
 samples
 #> # A cytometry tibble: 12 x 8
-#> # Gating:             none (attach one with `set_gating()`)
+#> # Workspace:          none (attach one with `set_workspace()`)
 #>    sample                         events n_events n_channels cytometer date       tube_name filepath
 #>    <chr>                        <events>    <int>      <int> <chr>     <date>     <chr>     <chr>   
 #>  1 Exp002-iLN-Foxp3_iLN-C0~ 141,722 x 14   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~
@@ -298,15 +298,16 @@ save_plot(p2, "cd4_foxp3.pdf")
 
 ### Gates and cell types
 
-A gating holds all gates and all cell types of an analysis. It contains
-no event data, so the same gating can be applied to any set of samples,
-and alternative gatings can be kept side by side and swapped.
+A workspace holds what is decided by hand in an analysis: the channel
+settings, the gates and the cell types. It contains no event data, so
+the same workspace can be applied to any set of samples, and alternative
+workspaces can be kept side by side and swapped.
 
 Gates are geometry: a polygon, rectangle, interval or quadrant on one or
 two channels, in linear data units. Cell types are paths through gates,
 read from left to right; `!` negates a gate.
 
-Gating verbs work directly on the samples: they update the gating
+Gating verbs work directly on the samples: they update the workspace
 attached to them, and start one, with a transform per channel estimated
 from all samples, if none is attached yet.
 
@@ -320,11 +321,11 @@ samples <- samples |>
   add_gate(gate = gate_quadrant(CD4, Foxp3, center = c(6000, 700))) |>
   add_population("Tregs", "Cells > Live > CD4+Foxp3+") |>
   add_population("Tconv", "Cells > Live > CD4+Foxp3-")
-#> i No gating attached; starting a new one with channel transforms from the samples.
+#> i No workspace attached; starting a new one with channel transforms from the samples.
 
 samples
 #> # A cytometry tibble: 12 x 10
-#> # Gating:             6 gates, 2 cell types (Tregs, Tconv)
+#> # Workspace:          6 gates, 2 cell types (Tregs, Tconv)
 #>    sample         events n_events n_channels cytometer date       tube_name filepath group replicate
 #>    <chr>        <events>    <int>      <int> <chr>     <date>     <chr>     <chr>    <chr>     <int>
 #>  1 Exp002-~ 141,722 x 14   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1
@@ -341,13 +342,13 @@ samples
 #> 12 Exp002-~  75,284 x 14    75284         14 LSRII     2017-11-10 iLN-M06   demo_fi~ M             6
 ```
 
-The gating stays attached through dplyr verbs such as `filter()`,
-`mutate()` and joins, and the header shows it. `get_gating()` returns
+The workspace stays attached through dplyr verbs such as `filter()`,
+`mutate()` and joins, and the header shows it. `get_workspace()` returns
 it:
 
 ``` r
-get_gating(samples)
-#> <gating> 6 gates, 2 cell types, 14 channels
+get_workspace(samples)
+#> <workspace> 6 gates, 2 cell types, 14 channels
 #> 
 #> All events
 #> \-Cells
@@ -366,19 +367,34 @@ get_gating(samples)
 plot_gating_scheme(samples, height = 20, width = 20, rows = sample)
 ```
 
-![](man/figures/README-get-gating-1.png)<!-- -->
+![](man/figures/README-get-workspace-1.png)<!-- -->
 
 The fixed channel transforms make every plot of a channel use the same
-axis. A gating is a list of four plain tibbles (`gates`, `vertices`,
-`populations`, `channels`), saved as CSV files with `write_gating()` and
-read back with `read_gating()`. `adjust_gate(sample = )` nudges a gate
-for single samples.
+axis. A workspace is a list of four plain tibbles (`gates`, `vertices`,
+`populations`, `channels`). `adjust_gate(sample = )` nudges a gate for
+single samples.
 
-### Drawing gates interactively
+### Saving workspaces
 
-`draw_gates()` opens a Shiny gadget to draw and adjust gates on the
-samples and returns them with the updated gating. To try it on the demo
-files, start from scratch or continue with the gating built above:
+A workspace lives in R until you save it. `write_workspace()` writes it
+as a folder of four CSV files, one per table: readable, diffable in git,
+and editable in a spreadsheet, with numbers at full precision. The saved
+workspace is the record of the analysis; keep versions as separate
+folders or under git, and attach one with `set_workspace()`:
+
+``` r
+write_workspace(samples, "workspace_v1")
+
+# Later, or in the analysis script
+samples <- read_fcs("fcs_files") |> set_workspace("workspace_v1")
+```
+
+### Editing a workspace interactively
+
+`edit_workspace()` opens the attached workspace in a Shiny gadget, to
+draw, adjust and delete gates, and returns the samples with the edited
+workspace, like `edit()` returns an edited copy. Nothing is saved until
+you write it. To try it on the demo files:
 
 ``` r
 library(tidycyto)
@@ -387,22 +403,20 @@ library(dplyr)
 samples <- read_fcs("demo_files", keywords = "TUBE NAME") |>
   mutate(group = if_else(substr(tube_name, 5, 5) == "C", "control", "treatment"))
 
-# Draw gates from scratch ...
-samples <- draw_gates(samples)
-
-# ... look at the result ...
-get_gating(samples)
+# Day 1: gate from scratch, look at the result, keep it
+samples <- edit_workspace(samples)
 get_frequencies(samples) |> tibble::view()
 plot_gating_scheme(samples)
+write_workspace(samples, "workspace_v1")
 
-# ... and continue later, or keep the gating
-samples <- draw_gates(samples)
-write_gating(samples, "my_gating")
+# Day 2: continue from the saved version
+samples <- samples |> set_workspace("workspace_v1") |> edit_workspace()
+write_workspace(samples, "workspace_v2")
 ```
 
 The gadget opens in a dialog window. If it doesn’t show up (for example
 in Positron), open it in the viewer pane or the browser instead:
-`draw_gates(samples, viewer = shiny::paneViewer())` or
+`edit_workspace(samples, viewer = shiny::paneViewer())` or
 `viewer = shiny::browserViewer()`.
 
 The gadget has three columns:
@@ -412,7 +426,7 @@ The gadget has three columns:
   biexponential channels have a slider for `w`, the width of the linear
   region around zero (↺ resets it to the estimate from the data).
   Scatter and time channels are linear, all others biexponential. These
-  are settings of the gating, shared by all plots, see below.
+  are settings of the workspace, shared by all plots, see below.
 - **View** (middle): **Draw on** pools all samples, each counting
   equally, or shows one. **Display** switches between the plot styles.
   **Every sample** replaces the plot with a grid of all samples and
@@ -440,15 +454,17 @@ checks them, stores the gate and draws it. Every line and percentage in
 the plot comes from R. When you edit a gate, its dashed outline starts
 exactly on the saved gate, so a mismatch would show at once.
 
-**Done** returns the samples with the gating; **Cancel** leaves them
-unchanged.
+**Done** returns the samples with the edited workspace; **Cancel**
+leaves them unchanged. Assign the result
+(`samples <- edit_workspace(samples)`) and save it with
+`write_workspace()`, or the edits are lost.
 
 ### Channel settings
 
 Every channel has one transform and one axis range for the whole
-experiment, stored in the gating, so a channel looks the same in every
-plot and the settings are saved with the gating. Change `w` in the
-gadget’s **Axes** column, or both `w` and the range in decades with
+experiment, stored in the workspace, so a channel looks the same in
+every plot and the settings are saved with the workspace. Change `w` in
+the gadget’s **Axes** column, or both `w` and the range in decades with
 `adjust_channel()`:
 
 ``` r
@@ -460,19 +476,19 @@ Changing a channel’s transform changes how it is displayed, not which
 events are in a gate: gates keep the transform they were drawn in, and
 their outlines are drawn correctly on any axis.
 
-### Alternative gatings
+### Alternative workspaces
 
-A gating can also be built on its own with `new_gating()` and its verbs,
-then attached with `set_gating()`. To compare alternative analyses, swap
-the attached gating with `set_gating()`, or pass `gating =` to a single
-call:
+A workspace can also be built on its own with `new_workspace()` and its
+verbs, then attached with `set_workspace()`. To compare alternative
+analyses, swap the attached workspace with `set_workspace()`, or pass
+`workspace =` to a single call:
 
 ``` r
-gating_v2 <- get_gating(samples) |>
+workspace_v2 <- get_workspace(samples) |>
   adjust_gate("Live", gate_interval(dead, max = 2000))
 
-get_frequencies(samples, gating = gating_v2)
-samples_v2 <- set_gating(samples, gating_v2)
+get_frequencies(samples, workspace = workspace_v2)
+samples_v2 <- set_workspace(samples, workspace_v2)
 ```
 
 ### Frequencies and MFIs
@@ -533,8 +549,8 @@ events of a population.
 
 ### Gates in plots
 
-With a gating attached, `plot_cells()` draws the gates that follow the
-plotted population and use the plotted channels, labelled with the
+With a workspace attached, `plot_cells()` draws the gates that follow
+the plotted population and use the plotted channels, labelled with the
 percentage of the plotted events inside them. Labels follow the panels,
 so after `split_plot(by = group)` they show the mean percentage of each
 group’s samples, the same as averaging `get_frequencies()` per group:
@@ -604,16 +620,16 @@ plot_gating_scheme(samples, population = "Tregs",
 
 ![](man/figures/README-scheme-rows-1.png)<!-- -->
 
-### Checking a gating against data
+### Checking a workspace against data
 
 Analysis functions check that the channels of the gates exist before
-reading events, and `check_gating()` checks everything up front,
+reading events, and `check_workspace()` checks everything up front,
 including gates adjusted for samples that are not in the data (for
 example after renaming files):
 
 ``` r
-check_gating(samples)
-#> v Gating fits the data: 6 gates on 5 channels in 12 samples.
+check_workspace(samples)
+#> v Workspace fits the data: 6 gates on 5 channels in 12 samples.
 ```
 
 ## Single-cell data

@@ -1,7 +1,7 @@
 square <- data.frame(x = c(0, 100, 100, 0), y = c(0, 0, 100, 100))
 
-example_gating <- function() {
-  new_gating() |>
+example_workspace <- function() {
+  new_workspace() |>
     add_gate("Cells", gate_polygon(FSC_A, SSC_A, square)) |>
     add_gate("CD3+", gate_interval(CD3, min = 1000)) |>
     add_gate(gate = gate_quadrant(CD4, Foxp3, center = c(5000, 800))) |>
@@ -38,8 +38,8 @@ test_that("gate constructors validate input", {
 })
 
 test_that("gates and populations build tidy tables", {
-  g <- example_gating()
-  expect_true(is_gating(g))
+  g <- example_workspace()
+  expect_true(is_workspace(g))
   expect_equal(g$gates$gate, c("Cells", "CD3+", "CD4+Foxp3+", "CD4-Foxp3+", "CD4-Foxp3-", "CD4+Foxp3-"))
   expect_equal(unique(g$gates$gate_set[g$gates$type == "quadrant"]), "CD4+Foxp3+")
   expect_equal(g$gates$quadrant[3:6], c("x+y+", "x-y+", "x-y-", "x+y-"))
@@ -55,14 +55,14 @@ test_that("gates and populations build tidy tables", {
   expect_equal(g$populations$gate[g$populations$population == "Tconv"], c("Cells", "CD3+", "CD4+Foxp3-"))
 })
 
-test_that("channel transforms come from the gating or defaults", {
-  g <- example_gating()
+test_that("channel transforms come from the workspace or defaults", {
+  g <- example_workspace()
   expect_equal(g$channels$transform[g$channels$channel == "FSC_A"], "linear")
   expect_equal(g$channels$transform[g$channels$channel == "CD4"], "logicle")
   expect_equal(g$gates$x_transform[g$gates$gate == "Cells"], "linear")
   expect_equal(g$gates$y_transform[g$gates$gate == "CD3+"], NA_character_)
 
-  w1 <- new_gating() |> add_gate("A", gate_interval(CD4, min = 1, x_transform = transform_logicle(w = 1)))
+  w1 <- new_workspace() |> add_gate("A", gate_interval(CD4, min = 1, x_transform = transform_logicle(w = 1)))
   expect_equal(w1$gates$x_w, 1)
   expect_equal(w1$channels$w, 1)
   w2 <- add_gate(w1, "B", gate_interval(CD4, min = 2))
@@ -73,10 +73,10 @@ test_that("channel transforms come from the gating or defaults", {
   expect_equal(tr$transform(1000), transform_logicle(w = 1)$transform(1000))
 })
 
-test_that("new_gating estimates channel transforms from samples", {
+test_that("new_workspace estimates channel transforms from samples", {
   dir <- withr_local_dir()
   write_test_fcs(file.path(dir, "a.fcs"), test_matrix(), markers = c(NA, NA, "CD4", "CD8", NA))
-  g <- new_gating(read_fcs(dir))
+  g <- new_workspace(read_fcs(dir))
   expect_equal(g$channels$channel, c("FSC_A", "SSC_A", "CD4", "CD8", "Time"))
   expect_equal(g$channels$transform, c("linear", "linear", "logicle", "logicle", "linear"))
   expect_true(g$channels$w[3] > 0)
@@ -84,7 +84,7 @@ test_that("new_gating estimates channel transforms from samples", {
 })
 
 test_that("adding, adjusting and removing gates and populations", {
-  g <- example_gating()
+  g <- example_workspace()
   expect_error(add_gate(g, "Cells", gate_interval(CD4, min = 1)), "already exist")
   expect_error(add_gate(g, "a > b", gate_interval(CD4, min = 1)), "can't contain")
   expect_error(add_gate(g, gate = gate_interval(CD4, min = 1)), "single, non-empty")
@@ -120,31 +120,31 @@ test_that("adding, adjusting and removing gates and populations", {
   expect_error(remove_population(g, "Nope"), "Can't find population")
 })
 
-test_that("gating prints as a tree", {
-  out <- cli::ansi_strip(capture.output(print(example_gating())))
+test_that("workspace prints as a tree", {
+  out <- cli::ansi_strip(capture.output(print(example_workspace())))
   expect_match(out[1], "6 gates, 3 cell types")
   expect_true(any(grepl("CD4+Foxp3+  [Tregs]", out, fixed = TRUE)))
   expect_true(any(grepl("!CD3+  [Not CD3]", out, fixed = TRUE)))
   expect_true(any(grepl("Gates:", out, fixed = TRUE)))
-  expect_match(format(new_gating()), "0 gates")
+  expect_match(format(new_workspace()), "0 gates")
 })
 
-test_that("write_gating and read_gating round-trip exactly", {
-  g <- example_gating() |>
+test_that("write_workspace and read_workspace round-trip exactly", {
+  g <- example_workspace() |>
     add_gate("Odd", gate_polygon(CD8, CD25, data.frame(x = c(pi, 1 / 3, 1e5 / 7), y = c(-1 / 7, 2, 3)))) |>
     adjust_gate("CD3+", gate_interval(CD3, min = 1234.5678), sample = "sample, with comma")
   dir <- withr_local_dir()
-  write_gating(g, dir)
+  write_workspace(g, dir)
   expect_setequal(list.files(dir), c("gates.csv", "vertices.csv", "populations.csv", "channels.csv"))
-  expect_identical(read_gating(dir), g)
+  expect_identical(read_workspace(dir), g)
 
   empty_dir <- file.path(dir, "empty")
-  write_gating(new_gating(), empty_dir)
-  expect_identical(read_gating(empty_dir), new_gating())
+  write_workspace(new_workspace(), empty_dir)
+  expect_identical(read_workspace(empty_dir), new_workspace())
 
   unlink(file.path(dir, "gates.csv"))
-  expect_error(read_gating(dir), "gates.csv")
-  expect_error(read_gating(file.path(dir, "nope")), "Can't find folder")
+  expect_error(read_workspace(dir), "gates.csv")
+  expect_error(read_workspace(file.path(dir, "nope")), "Can't find folder")
 })
 
 test_that("format_exact writes every double so that R reads it back exactly", {
@@ -154,18 +154,18 @@ test_that("format_exact writes every double so that R reads it back exactly", {
   expect_equal(format_exact(c(1000, 0.5)), c("1000", "0.5"))
 })
 
-test_that("validate_gating catches inconsistent tables", {
-  g <- example_gating()
+test_that("validate_workspace catches inconsistent tables", {
+  g <- example_workspace()
   bad <- g
   bad$populations$gate[1] <- "Nope"
-  expect_error(validate_gating(bad), "unknown gates")
+  expect_error(validate_workspace(bad), "unknown gates")
   bad <- g
   bad$vertices <- bad$vertices[bad$vertices$gate != "Cells", ]
-  expect_error(validate_gating(bad), "without default vertices")
+  expect_error(validate_workspace(bad), "without default vertices")
 })
 
 test_that("adjust_channel sets transforms and decades for the experiment", {
-  g <- example_gating()
+  g <- example_workspace()
   a <- adjust_channel(g, CD4, transform = transform_logicle(w = 1.5), decades = c(2, 5))
   row <- a$channels[a$channels$channel == "CD4", ]
   expect_equal(row$w, 1.5)
@@ -184,32 +184,10 @@ test_that("adjust_channel sets transforms and decades for the experiment", {
   expect_error(adjust_channel(g, CD4, transform = "log"), "transform")
 })
 
-test_that("channel decades round-trip, and older gatings without them still read", {
-  g <- example_gating() |> adjust_channel(CD4, decades = c(3, NA))
-  dir <- withr_local_dir()
-  write_gating(g, dir)
-  expect_identical(read_gating(dir), g)
-  ch <- utils::read.csv(file.path(dir, "channels.csv"), check.names = FALSE)
-  utils::write.csv(ch[setdiff(names(ch), c("decades_neg", "decades_pos"))], file.path(dir, "channels.csv"), row.names = FALSE)
-  old <- read_gating(dir)
-  expect_true(all(is.na(old$channels$decades_neg)))
+test_that("channel decades round-trip", {
+  g <- adjust_channel(cluster_workspace(), CD4, decades = c(2, 5))
+  dir <- file.path(tempdir(), "decades_rt")
+  write_workspace(g, dir)
+  expect_identical(read_workspace(dir), g)
 })
 
-test_that("gatings from older versions are upgraded when used", {
-  g <- example_gating()
-  old <- g
-  old$channels$decades_neg <- NULL
-  old$channels$decades_pos <- NULL
-  expect_identical(check_gating_arg(old), g)
-  s <- cluster_samples()
-  expect_no_error(plot_cells(s, CD4, CD8, gating = old))
-  expect_true("decades_neg" %in% names(get_gating(set_gating(s, g))$channels))
-})
-
-test_that("gating verbs work on gatings from older versions", {
-  old <- example_gating()
-  old$channels$decades_neg <- NULL
-  old$channels$decades_pos <- NULL
-  a <- adjust_channel(old, CD4, decades = c(2, 5))
-  expect_equal(channel_decades(a, "CD4"), c(2, 5))
-})

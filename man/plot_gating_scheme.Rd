@@ -9,7 +9,7 @@ plot_gating_scheme(
   population = NULL,
   rows = NULL,
   steps = NULL,
-  gating = NULL,
+  workspace = NULL,
   width = 40,
   height = 40,
   ...
@@ -27,8 +27,8 @@ plot_gating_scheme(
 \item{steps}{Gate names: show only the panels with these gates, for example
 to leave out scatter and live/dead gates.}
 
-\item{gating}{A gating from \code{\link[=new_gating]{new_gating()}}. \code{NULL} uses the gating attached
-to \code{data} with \code{\link[=set_gating]{set_gating()}}.}
+\item{workspace}{A workspace from \code{\link[=new_workspace]{new_workspace()}}. \code{NULL} uses the workspace attached
+to \code{data} with \code{\link[=set_workspace]{set_workspace()}}.}
 
 \item{width, height}{Panel size in mm. Below about 40 mm, gate names of
 quadrant gates may not fit; pass \code{gate_names = FALSE} then.}
@@ -51,7 +51,7 @@ population shown. All samples in \code{data} are pooled, each counting equally
 \details{
 \itemize{
 \item With \code{population = NULL}, the whole gating tree: one row per level of the
-tree, so every cell type of the gating can be traced back to all events.
+tree, so every cell type of the workspace can be traced back to all events.
 \item With a population, only its path: one panel per step, from all events to
 this population, showing only the gates on the path.
 }

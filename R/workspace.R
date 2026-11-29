@@ -1,6 +1,6 @@
-# Gating object --------------------------------------------------------------------
+# Workspace object ------------------------------------------------------------------
 #
-# A gating is a set of plain tibbles without list-columns:
+# A workspace is a set of plain tibbles without list-columns:
 # * gates:       one row per gate (geometry type, channels, the transforms it
 #                was drawn in).
 # * vertices:    one row per vertex; `sample` is NA for the default shape and
@@ -10,13 +10,14 @@
 # * channels:    default transform per channel, for new gates and plots.
 # It holds no event data, so it can be saved, swapped and compared freely.
 
-#' Create a gating
+#' Create a workspace
 #'
-#' A gating holds all gates and all cell types of an analysis. It is separate
-#' from the data: the same gating is applied to any set of samples, and
-#' alternative gatings can be kept side by side and swapped.
+#' A workspace holds what is decided by hand in an analysis: the channel
+#' settings, the gates and the cell types. It holds no event data: the same
+#' workspace is applied to any set of samples, saved with [write_workspace()],
+#' and alternative workspaces can be kept side by side and swapped.
 #'
-#' A gating is a list of four tibbles, which can be inspected, filtered and
+#' A workspace is a list of four tibbles, which can be inspected, filtered and
 #' joined with dplyr:
 #'
 #' * `gates`: one row per gate, with its type, channels and the axis
@@ -35,23 +36,23 @@
 #'   defaults as gates are added.
 #' @param max_events Events per sample used to estimate the transforms.
 #'
-#' @returns A gating.
-#' @seealso [add_gate()], [add_population()], [write_gating()]
+#' @returns A workspace.
+#' @seealso [add_gate()], [add_population()], [write_workspace()]
 #' @examples
 #' \dontrun{
-#' gating <- new_gating(samples) |>
+#' workspace <- new_workspace(samples) |>
 #'   add_gate("Cells", gate_polygon(FSC_A, SSC_A, cells_vertices)) |>
 #'   add_gate("CD4+", gate_interval(CD4, min = 3000)) |>
 #'   add_population("CD4 T cells", "Cells > CD4+")
 #' }
 #' @export
-new_gating <- function(samples = NULL, max_events = 10000) {
+new_workspace <- function(samples = NULL, max_events = 10000) {
   channels <- empty_channels()
   if (!is.null(samples)) {
     samples <- check_samples(samples)
     channels <- channels_from_samples(samples, max_events)
   }
-  new_gating_object(
+  new_workspace_object(
     gates = empty_gates(),
     vertices = empty_vertices(),
     populations = empty_populations(),
@@ -59,41 +60,30 @@ new_gating <- function(samples = NULL, max_events = 10000) {
   )
 }
 
-new_gating_object <- function(gates, vertices, populations, channels) {
+new_workspace_object <- function(gates, vertices, populations, channels) {
   structure(
     list(gates = gates, vertices = vertices, populations = populations, channels = channels),
-    class = "tidycyto_gating"
+    class = "tidycyto_workspace"
   )
 }
 
-#' Test if an object is a gating
+#' Test if an object is a workspace
 #'
 #' @param x An object.
-#' @returns `TRUE` if `x` is a gating from [new_gating()], otherwise `FALSE`.
+#' @returns `TRUE` if `x` is a workspace from [new_workspace()], otherwise `FALSE`.
 #' @export
-is_gating <- function(x) {
-  inherits(x, "tidycyto_gating")
+is_workspace <- function(x) {
+  inherits(x, "tidycyto_workspace")
 }
 
-check_gating_arg <- function(gating, arg = rlang::caller_arg(gating), call = rlang::caller_env()) {
-  if (!is_gating(gating)) {
+check_workspace_arg <- function(workspace, arg = rlang::caller_arg(workspace), call = rlang::caller_env()) {
+  if (!is_workspace(workspace)) {
     cli::cli_abort(
-      c("{.arg {arg}} must be a gating.", "i" = "Create one with {.fn new_gating}."),
+      c("{.arg {arg}} must be a workspace.", "i" = "Create one with {.fn new_workspace}."),
       call = call
     )
   }
-  upgrade_gating(gating)
-}
-
-# Gatings made by older versions (kept in a session or saved with saveRDS())
-# get the columns added since, so they keep working.
-upgrade_gating <- function(gating) {
-  for (col in c("decades_neg", "decades_pos")) {
-    if (!col %in% names(gating$channels)) {
-      gating$channels[[col]] <- rep(NA_real_, nrow(gating$channels))
-    }
-  }
-  gating
+  workspace
 }
 
 # Table schemas -------------------------------------------------------------------------
@@ -178,30 +168,30 @@ channels_from_samples <- function(samples, max_events) {
   vctrs::vec_rbind(empty_channels(), !!!rows)
 }
 
-# Transform of a channel: from the gating, or a default that is added to it.
-channel_transform <- function(gating, channel) {
-  row <- gating$channels[gating$channels$channel == channel, , drop = FALSE]
+# Transform of a channel: from the workspace, or a default that is added to it.
+channel_transform <- function(workspace, channel) {
+  row <- workspace$channels[workspace$channels$channel == channel, , drop = FALSE]
   if (nrow(row) == 1) {
-    return(list(gating = gating, transform = transform_from_row(row, "")))
+    return(list(workspace = workspace, transform = transform_from_row(row, "")))
   }
   type <- channel_type(channel)
   transform <- if (type == "fluorescence") transform_logicle() else linear_transform()
-  gating$channels <- vctrs::vec_rbind(gating$channels, channel_row(channel, transform))
-  list(gating = gating, transform = transform)
+  workspace$channels <- vctrs::vec_rbind(workspace$channels, channel_row(channel, transform))
+  list(workspace = workspace, transform = transform)
 }
 
 # Adding and removing gates -------------------------------------------------------------
 
 #' Add, adjust and remove gates
 #'
-#' * `add_gate()` adds a gate to a gating. Quadrant gates add four gates.
+#' * `add_gate()` adds a gate to a workspace. Quadrant gates add four gates.
 #' * `adjust_gate()` changes the shape of a gate, for all samples or, with
 #'   `sample`, only for some. Per-sample shapes cover samples that need a
 #'   nudged gate, for example after a shift between batches.
 #' * `remove_gate()` removes a gate that no cell type uses.
 #'
-#' @param x A gating from [new_gating()], or a tibble of samples: then the
-#'   gating attached with [set_gating()] is updated (a new one is started from
+#' @param x A workspace from [new_workspace()], or a tibble of samples: then the
+#'   workspace attached with [set_workspace()] is updated (a new one is started from
 #'   the samples if none is attached), and the samples are returned.
 #' @param name Gate name. For quadrant gates, `NULL` (names from
 #'   [gate_quadrant()]) or four names. For `adjust_gate()` on a quadrant gate,
@@ -211,22 +201,22 @@ channel_transform <- function(gating, channel) {
 #'   the same type and channels.
 #' @param sample Sample names (values of the `sample` column of
 #'   [read_fcs()]) to adjust the gate for. `NULL` changes the default shape.
-#' @returns The updated gating, or the samples with the updated gating
+#' @returns The updated workspace, or the samples with the updated workspace
 #'   attached.
 #' @examples
-#' g <- new_gating() |>
+#' g <- new_workspace() |>
 #'   add_gate("CD4+", gate_interval(CD4, min = 3000)) |>
 #'   adjust_gate("CD4+", gate_interval(CD4, min = 4000), sample = "donor_7")
 #' g$vertices
 #' @export
 add_gate <- function(x, name = NULL, gate) {
-  update_gating(x, function(gating) {
-    gating <- check_gating_arg(gating)
+  update_workspace(x, function(workspace) {
+    workspace <- check_workspace_arg(workspace)
     if (!is_gate(gate)) {
       cli::cli_abort("{.arg gate} must be a gate, for example from {.fn gate_polygon}.")
     }
     names <- gate_names(gate, name)
-    existing <- intersect(names, gating$gates$gate)
+    existing <- intersect(names, workspace$gates$gate)
     if (length(existing) > 0) {
       cli::cli_abort(
         c(
@@ -236,8 +226,8 @@ add_gate <- function(x, name = NULL, gate) {
       )
     }
 
-    res <- resolve_gate_transforms(gating, gate)
-    gating <- res$gating
+    res <- resolve_gate_transforms(workspace, gate)
+    workspace <- res$workspace
     gate <- res$gate
 
     rows <- lapply(seq_along(names), function(i) {
@@ -258,12 +248,12 @@ add_gate <- function(x, name = NULL, gate) {
         }
       ))
     })
-    gating$gates <- vctrs::vec_rbind(empty_gates(), gating$gates, !!!rows)
-    gating$vertices <- vctrs::vec_rbind(
-      gating$vertices,
+    workspace$gates <- vctrs::vec_rbind(empty_gates(), workspace$gates, !!!rows)
+    workspace$vertices <- vctrs::vec_rbind(
+      workspace$vertices,
       !!!lapply(names, function(n) vertex_rows(n, NA_character_, gate$vertices))
     )
-    gating
+    workspace
   })
 }
 
@@ -285,24 +275,24 @@ gate_names <- function(gate, name, call = rlang::caller_env()) {
 }
 
 # Transforms a gate was drawn in: its own, or the channel defaults. A channel
-# the gating doesn't know yet gets the gate's transform as its default.
-resolve_gate_transforms <- function(gating, gate) {
+# the workspace doesn't know yet gets the gate's transform as its default.
+resolve_gate_transforms <- function(workspace, gate) {
   for (axis in c("x", "y")) {
     channel <- gate[[axis]]
     field <- paste0(axis, "_transform")
     if (is.na(channel)) {
       next
     }
-    known <- channel %in% gating$channels$channel
+    known <- channel %in% workspace$channels$channel
     if (is.null(gate[[field]])) {
-      res <- channel_transform(gating, channel)
-      gating <- res$gating
+      res <- channel_transform(workspace, channel)
+      workspace <- res$workspace
       gate[[field]] <- res$transform
     } else if (!known) {
-      gating$channels <- vctrs::vec_rbind(gating$channels, channel_row(channel, gate[[field]]))
+      workspace$channels <- vctrs::vec_rbind(workspace$channels, channel_row(channel, gate[[field]]))
     }
   }
-  list(gating = gating, gate = gate)
+  list(workspace = workspace, gate = gate)
 }
 
 vertex_rows <- function(gate, sample, vertices) {
@@ -318,9 +308,9 @@ vertex_rows <- function(gate, sample, vertices) {
 #' @rdname add_gate
 #' @export
 adjust_gate <- function(x, name, gate, sample = NULL) {
-  update_gating(x, function(gating) {
-    gating <- check_gating_arg(gating)
-    row <- gating$gates[gating$gates$gate == name, , drop = FALSE]
+  update_workspace(x, function(workspace) {
+    workspace <- check_workspace_arg(workspace)
+    row <- workspace$gates[workspace$gates$gate == name, , drop = FALSE]
     if (nrow(row) == 0) {
       cli::cli_abort("Can't find gate {.val {name}}.")
     }
@@ -332,9 +322,9 @@ adjust_gate <- function(x, name, gate, sample = NULL) {
     if (!is.null(sample) && (!is.character(sample) || anyNA(sample) || length(sample) == 0)) {
       cli::cli_abort("{.arg sample} must be a character vector of sample names, or {.code NULL}.")
     }
-    members <- gating$gates$gate[gating$gates$gate_set == row$gate_set]
+    members <- workspace$gates$gate[workspace$gates$gate_set == row$gate_set]
     targets <- sample %||% NA_character_
-    v <- gating$vertices
+    v <- workspace$vertices
     # `%in%` matches NA to NA, so this also covers the default shape.
     drop <- v$gate %in% members & v$sample %in% targets
     rows <- list()
@@ -343,21 +333,21 @@ adjust_gate <- function(x, name, gate, sample = NULL) {
         rows <- c(rows, list(vertex_rows(m, s, gate$vertices)))
       }
     }
-    gating$vertices <- vctrs::vec_rbind(v[!drop, ], !!!rows)
-    gating
+    workspace$vertices <- vctrs::vec_rbind(v[!drop, ], !!!rows)
+    workspace
   })
 }
 
 #' @rdname add_gate
 #' @export
 remove_gate <- function(x, name) {
-  update_gating(x, function(gating) {
-    gating <- check_gating_arg(gating)
-    missing <- setdiff(name, gating$gates$gate)
+  update_workspace(x, function(workspace) {
+    workspace <- check_workspace_arg(workspace)
+    missing <- setdiff(name, workspace$gates$gate)
     if (length(missing) > 0) {
       cli::cli_abort("{cli::qty(missing)}Can't find gate{?s} {.val {missing}}.")
     }
-    used <- gating$populations[gating$populations$gate %in% name, , drop = FALSE]
+    used <- workspace$populations[workspace$populations$gate %in% name, , drop = FALSE]
     if (nrow(used) > 0) {
       cli::cli_abort(
         c(
@@ -366,9 +356,9 @@ remove_gate <- function(x, name) {
         )
       )
     }
-    gating$gates <- gating$gates[!gating$gates$gate %in% name, ]
-    gating$vertices <- gating$vertices[!gating$vertices$gate %in% name, ]
-    gating
+    workspace$gates <- workspace$gates[!workspace$gates$gate %in% name, ]
+    workspace$vertices <- workspace$vertices[!workspace$vertices$gate %in% name, ]
+    workspace
   })
 }
 
@@ -390,28 +380,28 @@ remove_gate <- function(x, name) {
 #' @param name Name of the cell type, for example `"Tregs"`.
 #' @param path The path, as a single string with steps separated by `>`, or as
 #'   a character vector of gate names.
-#' @returns The updated gating, or the samples with the updated gating
+#' @returns The updated workspace, or the samples with the updated workspace
 #'   attached.
 #' @examples
-#' new_gating() |>
+#' new_workspace() |>
 #'   add_gate("CD4+", gate_interval(CD4, min = 3000)) |>
 #'   add_gate("Foxp3+", gate_interval(Foxp3, min = 800)) |>
 #'   add_population("Tregs", "CD4+ > Foxp3+") |>
 #'   add_population("Tconv", "CD4+ > !Foxp3+")
 #' @export
 add_population <- function(x, name, path) {
-  update_gating(x, function(gating) {
-    gating <- check_gating_arg(gating)
+  update_workspace(x, function(workspace) {
+    workspace <- check_workspace_arg(workspace)
     if (!is.character(name) || length(name) != 1 || is.na(name) || name == "") {
       cli::cli_abort("{.arg name} must be a single, non-empty string.")
     }
-    if (name %in% gating$populations$population) {
+    if (name %in% workspace$populations$population) {
       cli::cli_abort(
         c("Population {.val {name}} already exists.", "i" = "Remove it first with {.fn remove_population}.")
       )
     }
     steps <- parse_path(path)
-    missing <- setdiff(steps$gate, gating$gates$gate)
+    missing <- setdiff(steps$gate, workspace$gates$gate)
     if (length(missing) > 0) {
       cli::cli_abort(
         c(
@@ -421,22 +411,22 @@ add_population <- function(x, name, path) {
       )
     }
     rows <- tibble::tibble(population = name, step = seq_len(nrow(steps)), gate = steps$gate, negate = steps$negate)
-    gating$populations <- vctrs::vec_rbind(gating$populations, rows)
-    gating
+    workspace$populations <- vctrs::vec_rbind(workspace$populations, rows)
+    workspace
   })
 }
 
 #' @rdname add_population
 #' @export
 remove_population <- function(x, name) {
-  update_gating(x, function(gating) {
-    gating <- check_gating_arg(gating)
-    missing <- setdiff(name, gating$populations$population)
+  update_workspace(x, function(workspace) {
+    workspace <- check_workspace_arg(workspace)
+    missing <- setdiff(name, workspace$populations$population)
     if (length(missing) > 0) {
       cli::cli_abort("{cli::qty(missing)}Can't find population{?s} {.val {missing}}.")
     }
-    gating$populations <- gating$populations[!gating$populations$population %in% name, ]
-    gating
+    workspace$populations <- workspace$populations[!workspace$populations$population %in% name, ]
+    workspace
   })
 }
 
@@ -467,13 +457,13 @@ path_label <- function(gate, negate) {
 # Printing ------------------------------------------------------------------------------
 
 #' @export
-format.tidycyto_gating <- function(x, ...) {
+format.tidycyto_workspace <- function(x, ...) {
   n_gates <- nrow(x$gates)
   n_pops <- length(unique(x$populations$population))
   n_over <- length(unique(stats::na.omit(x$vertices$sample)))
   c(
     sprintf(
-      "<gating> %d gate%s, %d cell type%s, %d channel%s%s",
+      "<workspace> %d gate%s, %d cell type%s, %d channel%s%s",
       n_gates, if (n_gates == 1) "" else "s",
       n_pops, if (n_pops == 1) "" else "s",
       nrow(x$channels), if (nrow(x$channels) == 1) "" else "s",
@@ -483,7 +473,7 @@ format.tidycyto_gating <- function(x, ...) {
 }
 
 #' @export
-print.tidycyto_gating <- function(x, ...) {
+print.tidycyto_workspace <- function(x, ...) {
   cat(format(x), "\n", sep = "")
   if (nrow(x$populations) > 0) {
     cat("\n")
@@ -506,8 +496,8 @@ print.tidycyto_gating <- function(x, ...) {
 
 # Tree of all populations: nodes are path prefixes, labelled by their last
 # step and by the cell types that end there.
-gating_tree <- function(gating) {
-  pops <- gating$populations
+gating_tree <- function(workspace) {
+  pops <- workspace$populations
   pops <- pops[order(match(pops$population, unique(pops$population)), pops$step), ]
   ids <- character()
   labels <- character()
@@ -539,32 +529,32 @@ gating_tree <- function(gating) {
 }
 
 
-# Gating verbs take a gating or a tibble of samples. For samples, `f` updates
-# the attached gating, started from the samples if there is none.
-update_gating <- function(x, f, call = rlang::caller_env()) {
+# Gating verbs take a workspace or a tibble of samples. For samples, `f` updates
+# the attached workspace, started from the samples if there is none.
+update_workspace <- function(x, f, call = rlang::caller_env()) {
   # Errors raised inside `f` should name the verb, not `f(x)`.
   verb_call <- rlang::frame_call(call)
-  run <- function(gating) {
-    tryCatch(f(gating), rlang_error = function(e) {
+  run <- function(workspace) {
+    tryCatch(f(workspace), rlang_error = function(e) {
       if (is.call(e$call) && identical(e$call[[1]], quote(f))) {
         e$call <- verb_call
       }
       stop(e)
     })
   }
-  if (is_gating(x)) {
-    return(run(upgrade_gating(x)))
+  if (is_workspace(x)) {
+    return(run(x))
   }
   if (is.data.frame(x) && is_events(x$events)) {
-    gating <- attr(x, "gating", exact = TRUE)
-    if (is.null(gating)) {
-      cli::cli_inform(c("i" = "No gating attached; starting a new one with channel transforms from the samples."))
-      gating <- new_gating(x)
+    workspace <- attr(x, "workspace", exact = TRUE)
+    if (is.null(workspace)) {
+      cli::cli_inform(c("i" = "No workspace attached; starting a new one with channel transforms from the samples."))
+      workspace <- new_workspace(x)
     }
-    return(set_gating(x, run(upgrade_gating(gating))))
+    return(set_workspace(x, run(workspace)))
   }
   cli::cli_abort(
-    "{.arg x} must be a gating from {.fn new_gating} or a tibble of samples from {.fn read_fcs}.",
+    "{.arg x} must be a workspace from {.fn new_workspace} or a tibble of samples from {.fn read_fcs}.",
     call = call
   )
 }
@@ -575,9 +565,9 @@ update_gating <- function(x, f, call = rlang::caller_env()) {
 #' Adjust a channel's axis
 #'
 #' Every channel has one transform and one axis range for the whole
-#' experiment, stored in the gating's `channels` table: [plot_cells()],
-#' [plot_gating_scheme()] and [draw_gates()] all use them, so a channel looks
-#' the same in every plot, and the settings are saved with [write_gating()].
+#' experiment, stored in the workspace's `channels` table: [plot_cells()],
+#' [plot_gating_scheme()] and [edit_workspace()] all use them, so a channel looks
+#' the same in every plot, and the settings are saved with [write_workspace()].
 #'
 #' Changing a channel's transform changes how it is displayed, not which
 #' events are inside a gate: every gate keeps the transform it was drawn in,
@@ -590,35 +580,35 @@ update_gating <- function(x, f, call = rlang::caller_env()) {
 #' @param decades The axis range `c(neg, pos)` in decades, from `-10^neg` to
 #'   `10^pos`, as in [decades()]; `NA` keeps the default end of the transform's
 #'   display range, so `c(NA, NA)` resets it. `NULL` keeps the current range.
-#' @returns The updated gating, or the samples with the updated gating
+#' @returns The updated workspace, or the samples with the updated workspace
 #'   attached.
 #' @examples
-#' new_gating() |>
+#' new_workspace() |>
 #'   adjust_channel(CD4, transform = transform_logicle(w = 1), decades = c(2, 5))
 #' @export
 adjust_channel <- function(x, channel, transform = NULL, decades = NULL) {
   channel <- rlang::as_string(rlang::ensym(channel))
-  update_gating(x, function(gating) {
+  update_workspace(x, function(workspace) {
     if (!is.null(transform)) {
       transform <- check_gate_transform(transform)
     }
     if (!is.null(decades)) {
       check_decades_arg(decades)
     }
-    i <- which(gating$channels$channel == channel)
+    i <- which(workspace$channels$channel == channel)
     if (length(i) == 0) {
-      gating <- channel_transform(gating, channel)$gating
-      i <- which(gating$channels$channel == channel)
+      workspace <- channel_transform(workspace, channel)$workspace
+      i <- which(workspace$channels$channel == channel)
     }
-    row <- gating$channels[i, , drop = FALSE]
+    row <- workspace$channels[i, , drop = FALSE]
     current <- transform_from_row(row, "")
     new <- channel_row(
       channel,
       transform %||% current,
       decades %||% c(row$decades_neg, row$decades_pos)
     )
-    gating$channels[i, ] <- new
-    gating
+    workspace$channels[i, ] <- new
+    workspace
   })
 }
 
@@ -638,12 +628,12 @@ check_decades_arg <- function(decades, call = rlang::caller_env()) {
   }
 }
 
-# Axis range of a channel in decades, or NULL if the gating sets none.
-channel_decades <- function(gating, channel) {
-  if (is.null(gating)) {
+# Axis range of a channel in decades, or NULL if the workspace sets none.
+channel_decades <- function(workspace, channel) {
+  if (is.null(workspace)) {
     return(NULL)
   }
-  row <- gating$channels[gating$channels$channel == channel, , drop = FALSE]
+  row <- workspace$channels[workspace$channels$channel == channel, , drop = FALSE]
   if (nrow(row) != 1 || (is.na(row$decades_neg) && is.na(row$decades_pos))) {
     return(NULL)
   }

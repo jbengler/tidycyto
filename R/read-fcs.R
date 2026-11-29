@@ -23,7 +23,7 @@
 #'   example `c("TUBE NAME", "EXPERIMENT NAME")`. Matched case-insensitively;
 #'   column names are made syntactic (`TUBE NAME` becomes `tube_name`).
 #'
-#' @returns A cytometry tibble (see [set_gating()]) with one row per file and
+#' @returns A cytometry tibble (see [set_workspace()]) with one row per file and
 #'   the columns:
 #'   * `sample`: file name without extension.
 #'   * `events`: the single-cell data, a lazy events vector (see [is_events()]).
@@ -264,8 +264,8 @@ get_spillover <- function(data, sample = 1) {
 #'   empty, all channels.
 #' @param population Return only the events of `population`: a cell type or a
 #'   path of gates (see [get_frequencies()]).
-#' @param gating A gating from [new_gating()]. `NULL` uses the gating attached
-#'   to `data` with [set_gating()].
+#' @param workspace A workspace from [new_workspace()]. `NULL` uses the workspace attached
+#'   to `data` with [set_workspace()].
 #' @param max_events Maximum number of events per sample (within `population`,
 #'   if given). Larger samples are thinned to evenly spaced events, which is
 #'   deterministic and keeps events from the whole acquisition.
@@ -273,33 +273,33 @@ get_spillover <- function(data, sample = 1) {
 #' @examples
 #' \dontrun{
 #' samples |> get_cells(CD4, CD8, max_events = 10000)
-#' samples |> get_cells(CD25, Ctla4, gating = gating, population = "Tregs")
+#' samples |> get_cells(CD25, Ctla4, workspace = workspace, population = "Tregs")
 #' }
 #' @export
-get_cells <- function(data, ..., population = NULL, max_events = Inf, gating = NULL) {
+get_cells <- function(data, ..., population = NULL, max_events = Inf, workspace = NULL) {
   data <- check_samples(data)
   keys <- vapply(rlang::ensyms(...), rlang::as_string, character(1))
   if (!is.null(population)) {
-    gating <- resolve_gating(data, gating)
+    workspace <- resolve_workspace(data, workspace)
   }
-  masks <- population_masks(data, gating, population)
+  masks <- population_masks(data, workspace, population)
   collect_events(data, keys, max_events, masks = masks)
 }
 
 # Per-sample event masks of a population, or NULL for all events.
-population_masks <- function(data, gating, population, call = rlang::caller_env()) {
+population_masks <- function(data, workspace, population, call = rlang::caller_env()) {
   if (is.null(population)) {
     return(NULL)
   }
-  if (is.null(gating)) {
-    cli::cli_abort("{.arg population} needs a {.arg gating}.", call = call)
+  if (is.null(workspace)) {
+    cli::cli_abort("{.arg population} needs a {.arg workspace}.", call = call)
   }
-  gating <- check_gating_arg(gating, call = call)
-  p <- resolve_population(gating, population, call = call)
-  check_gate_channels(data, gating, p$steps$gate, call = call)
+  workspace <- check_workspace_arg(workspace, call = call)
+  p <- resolve_population(workspace, population, call = call)
+  check_gate_channels(data, workspace, p$steps$gate, call = call)
   samples <- sample_names(data)
   lapply(seq_along(vctrs::vec_data(data$events)), function(i) {
-    path_mask(vctrs::vec_data(data$events)[[i]], samples[i], gating, p$steps, call = call)
+    path_mask(vctrs::vec_data(data$events)[[i]], samples[i], workspace, p$steps, call = call)
   })
 }
 

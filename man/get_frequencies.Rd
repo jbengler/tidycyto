@@ -4,20 +4,20 @@
 \alias{get_frequencies}
 \title{Get population frequencies}
 \usage{
-get_frequencies(data, populations = NULL, of = NULL, gating = NULL)
+get_frequencies(data, populations = NULL, of = NULL, workspace = NULL)
 }
 \arguments{
 \item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}.}
 
 \item{populations}{Cell types (see \code{\link[=add_population]{add_population()}}) or paths of gates
 such as \code{"Cells > Live > CD3+"}. \code{NULL} returns all cell types of the
-gating.}
+workspace.}
 
 \item{of}{A population to also report frequencies of, for example \code{"Cells > Live"} for "\% of live cells". It must be a step on the path of each
 population, otherwise the frequency is \code{NA}.}
 
-\item{gating}{A gating from \code{\link[=new_gating]{new_gating()}}. \code{NULL} uses the gating attached
-to \code{data} with \code{\link[=set_gating]{set_gating()}}.}
+\item{workspace}{A workspace from \code{\link[=new_workspace]{new_workspace()}}. \code{NULL} uses the workspace attached
+to \code{data} with \code{\link[=set_workspace]{set_workspace()}}.}
 }
 \value{
 A tibble with the sample metadata and the columns:
@@ -38,9 +38,9 @@ tibble, one row per sample and population, ready for tidyplots.
 }
 \examples{
 \dontrun{
-samples <- set_gating(samples, gating)
+samples <- set_workspace(samples, workspace)
 get_frequencies(samples)
 get_frequencies(samples, "Tregs", of = "Cells > Live")
-get_frequencies(samples, gating = alternative_gating)
+get_frequencies(samples, workspace = alternative_workspace)
 }
 }

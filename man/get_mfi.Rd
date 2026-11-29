@@ -9,7 +9,7 @@ get_mfi(
   ...,
   populations = NULL,
   statistic = c("median", "mean"),
-  gating = NULL
+  workspace = NULL
 )
 }
 \arguments{
@@ -20,12 +20,12 @@ get_mfi(
 
 \item{populations}{Cell types (see \code{\link[=add_population]{add_population()}}) or paths of gates
 such as \code{"Cells > Live > CD3+"}. \code{NULL} returns all cell types of the
-gating.}
+workspace.}
 
 \item{statistic}{\code{"median"} (the usual MFI) or \code{"mean"}.}
 
-\item{gating}{A gating from \code{\link[=new_gating]{new_gating()}}. \code{NULL} uses the gating attached
-to \code{data} with \code{\link[=set_gating]{set_gating()}}.}
+\item{workspace}{A workspace from \code{\link[=new_workspace]{new_workspace()}}. \code{NULL} uses the workspace attached
+to \code{data} with \code{\link[=set_workspace]{set_workspace()}}.}
 }
 \value{
 A tibble with the sample metadata and the columns \code{population},

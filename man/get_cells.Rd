@@ -4,7 +4,7 @@
 \alias{get_cells}
 \title{Get single-cell data}
 \usage{
-get_cells(data, ..., population = NULL, max_events = Inf, gating = NULL)
+get_cells(data, ..., population = NULL, max_events = Inf, workspace = NULL)
 }
 \arguments{
 \item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}.}
@@ -19,8 +19,8 @@ path of gates (see \code{\link[=get_frequencies]{get_frequencies()}}).}
 if given). Larger samples are thinned to evenly spaced events, which is
 deterministic and keeps events from the whole acquisition.}
 
-\item{gating}{A gating from \code{\link[=new_gating]{new_gating()}}. \code{NULL} uses the gating attached
-to \code{data} with \code{\link[=set_gating]{set_gating()}}.}
+\item{workspace}{A workspace from \code{\link[=new_workspace]{new_workspace()}}. \code{NULL} uses the workspace attached
+to \code{data} with \code{\link[=set_workspace]{set_workspace()}}.}
 }
 \value{
 A tibble.
@@ -33,6 +33,6 @@ channel. Values are compensated and on the linear scale.
 \examples{
 \dontrun{
 samples |> get_cells(CD4, CD8, max_events = 10000)
-samples |> get_cells(CD25, Ctla4, gating = gating, population = "Tregs")
+samples |> get_cells(CD25, Ctla4, workspace = workspace, population = "Tregs")
 }
 }

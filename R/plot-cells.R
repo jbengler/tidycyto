@@ -28,9 +28,9 @@
 #'   samples you want to show.
 #' @param x,y Channels to plot, as names or strings (see [get_channels()]). Omit
 #'   `y` for a histogram.
-#' @param gating A gating from [new_gating()]. Its gates are drawn, and its
-#'   channel transforms are used for the axes. `NULL` uses the gating attached
-#'   to `data` with [set_gating()], if any.
+#' @param workspace A workspace from [new_workspace()]. Its gates are drawn, and its
+#'   channel transforms are used for the axes. `NULL` uses the workspace attached
+#'   to `data` with [set_workspace()], if any.
 #' @param population The population to plot: a cell type or a path of gates
 #'   such as `"Cells > Live"` (see [get_frequencies()]). `NULL` plots all
 #'   events. Several populations are stacked, with their name in a
@@ -51,7 +51,7 @@
 #' @param gate_names Whether to write the gate name with the percentage (above
 #'   it).
 #' @param x_transform,y_transform Axis transform: `"auto"` (the channel's
-#'   transform in `gating`, see [adjust_channel()], otherwise that of a drawn
+#'   transform in `workspace`, see [adjust_channel()], otherwise that of a drawn
 #'   gate, otherwise logicle with `w` estimated from the data for fluorescence
 #'   and linear for scatter and time),
 #'   `"logicle"`, `"arcsinh"`, `"linear"`, or a transform object from
@@ -59,7 +59,7 @@
 #' @param x_decades,y_decades Trim a biexponential axis to `c(neg, pos)`
 #'   decades: the axis runs from `-10^neg` to `10^pos`, see [decades()].
 #'   `neg = 0` starts the axis at zero; `NA` keeps the default end. `NULL`
-#'   uses the channel's range in the gating (see [adjust_channel()]), or the
+#'   uses the channel's range in the workspace (see [adjust_channel()]), or the
 #'   full range.
 #' @param max_events Maximum number of events per sample, see [get_cells()].
 #' @param bins Number of bins per axis.
@@ -99,7 +99,7 @@
 #' plot_cells(samples, CD4, Foxp3, population = "Cells > Live")
 #' }
 #' @export
-plot_cells <- function(data, x, y = NULL, gating = NULL, population = NULL, color = NULL,
+plot_cells <- function(data, x, y = NULL, workspace = NULL, population = NULL, color = NULL,
                        gates = TRUE, labels = TRUE, gate_names = TRUE, x_transform = "auto",
                        y_transform = "auto", x_decades = NULL, y_decades = NULL, max_events = Inf,
                        bins = 256, smooth = 1, style = "viridis", colors = NULL) {
@@ -116,7 +116,7 @@ plot_cells <- function(data, x, y = NULL, gating = NULL, population = NULL, colo
       "i" = "For a histogram of {.field {x_key}}, leave out {.arg y}."
     ))
   }
-  gating <- resolve_gating(data, gating, required = !is.null(population))
+  workspace <- resolve_workspace(data, workspace, required = !is.null(population))
   if (!(isTRUE(gates) || isFALSE(gates) || is.character(gates))) {
     cli::cli_abort("{.arg gates} must be {.code TRUE}, {.code FALSE} or gate names.")
   }
@@ -132,7 +132,7 @@ plot_cells <- function(data, x, y = NULL, gating = NULL, population = NULL, colo
 
   x_info <- channel_info(data, x_key)
   y_info <- if (is.null(y_key)) NULL else channel_info(data, y_key)
-  pops <- if (is.null(population)) list() else lapply(population, resolve_population, gating = gating)
+  pops <- if (is.null(population)) list() else lapply(population, resolve_population, workspace = workspace)
   title <- pooled_title(data)
   # Group columns state how many samples they merge, in split_plot() strips
   # and colour legends: "control (n = 5)".
@@ -140,20 +140,20 @@ plot_cells <- function(data, x, y = NULL, gating = NULL, population = NULL, colo
 
   # Gates follow one parent population; with several populations, none.
   drawn <- NULL
-  if (!is.null(gating) && length(pops) <= 1) {
+  if (!is.null(workspace) && length(pops) <= 1) {
     parent <- if (length(pops) == 0) data.frame(gate = character(), negate = logical()) else pops[[1]]$steps
-    drawn <- gates_for_plot(gating, parent, x_info$name, y_info$name, gates)
+    drawn <- gates_for_plot(workspace, parent, x_info$name, y_info$name, gates)
   }
   has_gates <- !is.null(drawn) && nrow(drawn) > 0
   if (has_gates) {
-    check_gate_channels(data, gating, drawn$gate)
+    check_gate_channels(data, workspace, drawn$gate)
   }
 
   collect <- function(p) {
     ev <- collect_events(
       data, c(x_key, y_key), max_events,
-      masks = if (is.null(p)) NULL else population_masks(data, gating, p$label),
-      extra = if (has_gates) gate_membership(data, gating, drawn),
+      masks = if (is.null(p)) NULL else population_masks(data, workspace, p$label),
+      extra = if (has_gates) gate_membership(data, workspace, drawn),
       weights = TRUE
     )
     if (!is.null(p)) {
@@ -184,8 +184,8 @@ plot_cells <- function(data, x, y = NULL, gating = NULL, population = NULL, colo
     labels <- FALSE
   }
 
-  x_tr <- pick_transform(x_transform, x_info, ev[[x_info$name]], gating, drawn %||% gating_empty_drawn(), "x")
-  x_limits <- axis_limits(x_tr, x_decades %||% channel_decades(gating, x_info$name))
+  x_tr <- pick_transform(x_transform, x_info, ev[[x_info$name]], workspace, drawn %||% workspace_empty_drawn(), "x")
+  x_limits <- axis_limits(x_tr, x_decades %||% channel_decades(workspace, x_info$name))
 
   if (is.null(y_key)) {
     plot <- if (is.null(color_key)) {
@@ -198,8 +198,8 @@ plot_cells <- function(data, x, y = NULL, gating = NULL, population = NULL, colo
       tidyplots::adjust_y_axis(limits = c(0, if (has_gates) histogram_gate_top else 105)) |>
       tidyplots::adjust_y_axis_title("% of max")
   } else {
-    y_tr <- pick_transform(y_transform, y_info, ev[[y_info$name]], gating, drawn %||% gating_empty_drawn(), "y")
-    y_limits <- axis_limits(y_tr, y_decades %||% channel_decades(gating, y_info$name))
+    y_tr <- pick_transform(y_transform, y_info, ev[[y_info$name]], workspace, drawn %||% workspace_empty_drawn(), "y")
+    y_limits <- axis_limits(y_tr, y_decades %||% channel_decades(workspace, y_info$name))
     plot <- if (is.null(color_key)) {
       rlang::inject(tidyplots::tidyplot(ev, x = !!rlang::sym(x_info$name), y = !!rlang::sym(y_info$name)))
     } else {
@@ -233,7 +233,7 @@ plot_cells <- function(data, x, y = NULL, gating = NULL, population = NULL, colo
 
   if (has_gates) {
     plot <- add_gate_layers(
-      plot, data, gating, drawn,
+      plot, data, workspace, drawn,
       x_tr = x_tr,
       y_tr = if (is.null(y_key)) linear_transform() else y_tr,
       x_limits = x_limits,
@@ -281,7 +281,7 @@ with_sample_counts <- function(data) {
   data
 }
 
-gating_empty_drawn <- function() {
+workspace_empty_drawn <- function() {
   g <- empty_gates()
   g$swapped <- logical()
   g
