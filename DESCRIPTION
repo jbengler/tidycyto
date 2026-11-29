@@ -6,7 +6,7 @@ Authors@R:
            comment = c(ORCID = "0000-0002-3169-2076"))
 Description: The goal of 'tidycyto' is to make flow cytometry analysis tidy.
     FCS files are read into a tibble with one row per sample, while the
-    single-cell data stay on disk and are read lazily. Compensated events are
+    event data stay on disk and are read lazily. Compensated events are
     displayed in publication-ready FACS plots on biexponential (logicle)
     scales, built as 'tidyplots'.
 License: MIT + file LICENSE

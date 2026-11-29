@@ -122,7 +122,7 @@ test_that("adding, adjusting and removing gates and populations", {
 
 test_that("workspace prints as a tree", {
   out <- cli::ansi_strip(capture.output(print(example_workspace())))
-  expect_match(out[1], "6 gates, 3 cell types")
+  expect_match(out[1], "6 gates, 3 populations")
   expect_true(any(grepl("CD4+Foxp3+  [Tregs]", out, fixed = TRUE)))
   expect_true(any(grepl("!CD3+  [Not CD3]", out, fixed = TRUE)))
   expect_true(any(grepl("Gates:", out, fixed = TRUE)))

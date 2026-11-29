@@ -7,7 +7,7 @@
 theme_cyto(plot, fontsize = 7)
 }
 \arguments{
-\item{plot}{A tidyplot, usually from \code{\link[=plot_cells]{plot_cells()}}.}
+\item{plot}{A tidyplot, usually from \code{\link[=plot_events]{plot_events()}}.}
 
 \item{fontsize}{Font size in points.}
 }
@@ -16,13 +16,13 @@ The plot with the theme applied.
 }
 \description{
 A tidyplots theme with a closed box around each panel, as in FlowJo.
-\code{\link[=plot_cells]{plot_cells()}} uses it by default; switch to the open axes of tidyplots
+\code{\link[=plot_events]{plot_events()}} uses it by default; switch to the open axes of tidyplots
 with \code{theme_tidyplot()}, or back with \code{theme_cyto()}. \code{fontsize} also sets
 the size of the gate labels.
 }
 \examples{
 \dontrun{
-plot_cells(samples, CD4, Foxp3) |> theme_tidyplot()
-plot_cells(samples, CD4, Foxp3) |> theme_cyto(fontsize = 6)
+plot_events(samples, CD4, Foxp3) |> theme_tidyplot()
+plot_events(samples, CD4, Foxp3) |> theme_cyto(fontsize = 6)
 }
 }

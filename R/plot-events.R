@@ -1,6 +1,6 @@
-#' Plot cells
+#' Plot events
 #'
-#' `plot_cells()` draws a classic flow cytometry plot of one or two channels.
+#' `plot_events()` draws a classic flow cytometry plot of one or two channels.
 #' With `x` and `y` it is a pseudocolor plot: events are
 #' binned on the display scale and coloured by local density, drawn as a single
 #' raster image per panel so that plots of millions of events stay small and
@@ -31,7 +31,7 @@
 #' @param workspace A workspace from [new_workspace()]. Its gates are drawn, and its
 #'   channel transforms are used for the axes. `NULL` uses the workspace attached
 #'   to `data` with [set_workspace()], if any.
-#' @param population The population to plot: a cell type or a path of gates
+#' @param population The population to plot: a population name or a path of gates
 #'   such as `"Cells > Live"` (see [get_frequencies()]). `NULL` plots all
 #'   events. Several populations are stacked, with their name in a
 #'   `population` column for `color` or `split_plot()`; gates are then not
@@ -61,7 +61,7 @@
 #'   `neg = 0` starts the axis at zero; `NA` keeps the default end. `NULL`
 #'   uses the channel's range in the workspace (see [adjust_channel()]), or the
 #'   full range.
-#' @param max_events Maximum number of events per sample, see [get_cells()].
+#' @param max_events Maximum number of events per sample, see [get_events()].
 #' @param bins Number of bins per axis.
 #' @param smooth Standard deviation of the Gaussian smoothing of the density,
 #'   in bins.
@@ -81,30 +81,30 @@
 #' @examples
 #' \dontrun{
 #' samples <- read_fcs("path/to/fcs_files")
-#' plot_cells(samples, FSC_A, SSC_A)
-#' plot_cells(samples, CD4, Foxp3, y_decades = c(2, 5))
-#' plot_cells(samples, CD25)
+#' plot_events(samples, FSC_A, SSC_A)
+#' plot_events(samples, CD4, Foxp3, y_decades = c(2, 5))
+#' plot_events(samples, CD25)
 #'
 #' # Histogram overlays
-#' plot_cells(samples, CD25, population = "Tregs", color = group)
-#' plot_cells(samples, CD25, population = c("Tregs", "Tconv"),
+#' plot_events(samples, CD25, population = "Tregs", color = group)
+#' plot_events(samples, CD25, population = c("Tregs", "Tconv"),
 #'            color = population)
 #'
-#' plot_cells(samples, CD4, Foxp3) |> split_plot(by = sample)
-#' plot_cells(samples, CD4, Foxp3) |>
+#' plot_events(samples, CD4, Foxp3) |> split_plot(by = sample)
+#' plot_events(samples, CD4, Foxp3) |>
 #'   split_plot(by = group) |>
 #'   adjust_size(30, 30)
 #'
 #' # Gates following "Cells > Live" on CD4 vs Foxp3, with percentages
-#' plot_cells(samples, CD4, Foxp3, population = "Cells > Live")
+#' plot_events(samples, CD4, Foxp3, population = "Cells > Live")
 #' }
 #' @export
-plot_cells <- function(data, x, y = NULL, workspace = NULL, population = NULL, color = NULL,
+plot_events <- function(data, x, y = NULL, workspace = NULL, population = NULL, color = NULL,
                        gates = TRUE, labels = TRUE, gate_names = TRUE, x_transform = "auto",
                        y_transform = "auto", x_decades = NULL, y_decades = NULL, max_events = Inf,
                        bins = 256, smooth = 1, style = "viridis", colors = NULL) {
   data <- check_samples(data)
-  style <- rlang::arg_match(style, cell_styles)
+  style <- rlang::arg_match(style, event_styles)
   x_key <- rlang::as_name(rlang::enquo(x))
   y_quo <- rlang::enquo(y)
   y_key <- if (rlang::quo_is_null(y_quo)) NULL else rlang::as_name(y_quo)
@@ -359,7 +359,7 @@ axis_limits <- function(transform, decades = NULL, call = rlang::caller_env()) {
 }
 
 # Styles of two-channel plots, in the order they are offered.
-cell_styles <- c("viridis", "magma", "greys", "contour", "flowjo")
+event_styles <- c("viridis", "magma", "greys", "contour", "flowjo")
 
 style_colors <- function(style) {
   scheme <- function(name) {

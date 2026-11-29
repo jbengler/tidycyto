@@ -9,8 +9,8 @@ get_frequencies(data, populations = NULL, of = NULL, workspace = NULL)
 \arguments{
 \item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}.}
 
-\item{populations}{Cell types (see \code{\link[=add_population]{add_population()}}) or paths of gates
-such as \code{"Cells > Live > CD3+"}. \code{NULL} returns all cell types of the
+\item{populations}{Populations (see \code{\link[=add_population]{add_population()}}) or paths of gates
+such as \code{"Cells > Live > CD3+"}. \code{NULL} returns all populations of the
 workspace.}
 
 \item{of}{A population to also report frequencies of, for example \code{"Cells > Live"} for "\% of live cells". It must be a step on the path of each
@@ -22,7 +22,7 @@ to \code{data} with \code{\link[=set_workspace]{set_workspace()}}.}
 \value{
 A tibble with the sample metadata and the columns:
 \itemize{
-\item \code{population}: name of the cell type, or the path if not named.
+\item \code{population}: name of the population, or the path if not named.
 \item \code{path}: the path through gates.
 \item \code{parent}: the path of the parent population (\code{"All events"} for the
 first step).
@@ -33,7 +33,7 @@ parent and the sample.
 }
 }
 \description{
-Counts the events of each cell type in each sample and returns a long
+Counts the events of each population in each sample and returns a long
 tibble, one row per sample and population, ready for tidyplots.
 }
 \examples{

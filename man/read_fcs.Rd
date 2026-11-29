@@ -19,7 +19,7 @@ A cytometry tibble (see \code{\link[=set_workspace]{set_workspace()}}) with one 
 the columns:
 \itemize{
 \item \code{sample}: file name without extension.
-\item \code{events}: the single-cell data, a lazy events vector (see \code{\link[=is_events]{is_events()}}).
+\item \code{events}: the event data, a lazy events vector (see \code{\link[=is_events]{is_events()}}).
 \item \code{n_events}, \code{n_channels}: number of events and channels.
 \item \code{cytometer}, \code{date}: instrument (\verb{$CYT}) and acquisition date (\verb{$DATE}).
 \item any columns requested with \code{keywords}.
@@ -28,9 +28,9 @@ the columns:
 }
 \description{
 \code{read_fcs()} reads the metadata of flow cytometry standard (FCS) files and
-returns a tibble with one row per sample. The single-cell data stay on disk:
+returns a tibble with one row per sample. The event data stay on disk:
 the \code{events} column holds lazy references that are read when needed, for
-example by \code{\link[=plot_cells]{plot_cells()}} or \code{\link[=get_cells]{get_cells()}}.
+example by \code{\link[=plot_events]{plot_events()}} or \code{\link[=get_events]{get_events()}}.
 }
 \details{
 Because the result is a tibble, sample metadata are added with dplyr, for

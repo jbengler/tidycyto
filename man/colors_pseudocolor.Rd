@@ -11,7 +11,7 @@ A character vector of colours.
 colors_pseudocolor
 }
 \description{
-The default density gradient of \code{\link[=plot_cells]{plot_cells()}}, from low (blue) to high
+The default density gradient of \code{\link[=plot_events]{plot_events()}}, from low (blue) to high
 (red) density, as in FlowJo.
 }
 \keyword{datasets}

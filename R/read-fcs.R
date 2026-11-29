@@ -1,9 +1,9 @@
 #' Read FCS files
 #'
 #' `read_fcs()` reads the metadata of flow cytometry standard (FCS) files and
-#' returns a tibble with one row per sample. The single-cell data stay on disk:
+#' returns a tibble with one row per sample. The event data stay on disk:
 #' the `events` column holds lazy references that are read when needed, for
-#' example by [plot_cells()] or [get_cells()].
+#' example by [plot_events()] or [get_events()].
 #'
 #' Because the result is a tibble, sample metadata are added with dplyr, for
 #' example by parsing `sample` with `tidyr::separate_wider_delim()` or joining
@@ -26,7 +26,7 @@
 #' @returns A cytometry tibble (see [set_workspace()]) with one row per file and
 #'   the columns:
 #'   * `sample`: file name without extension.
-#'   * `events`: the single-cell data, a lazy events vector (see [is_events()]).
+#'   * `events`: the event data, a lazy events vector (see [is_events()]).
 #'   * `n_events`, `n_channels`: number of events and channels.
 #'   * `cytometer`, `date`: instrument (`$CYT`) and acquisition date (`$DATE`).
 #'   * any columns requested with `keywords`.
@@ -139,7 +139,7 @@ check_samples <- function(data, arg = rlang::caller_arg(data), call = rlang::cal
 #' Channels of samples
 #'
 #' Lists the channels of each sample. Channels are addressed by `name` in
-#' tidycyto functions such as [plot_cells()]: the marker (`$PnS`) if there is
+#' tidycyto functions such as [plot_events()]: the marker (`$PnS`) if there is
 #' one, otherwise the detector (`$PnN`), made syntactic (`FSC-A` becomes
 #' `FSC_A`). Markers and detector names are accepted too.
 #'
@@ -253,7 +253,7 @@ get_spillover <- function(data, sample = 1) {
   vctrs::vec_data(data$events)[[i]]$comp
 }
 
-#' Get single-cell data
+#' Get event data
 #'
 #' Reads the events of all samples into one wide tibble with one row per
 #' event: the sample metadata columns, followed by one column per requested
@@ -262,7 +262,7 @@ get_spillover <- function(data, sample = 1) {
 #' @param data A tibble of samples from [read_fcs()].
 #' @param ... Channels to return, as names or strings (see [get_channels()]). If
 #'   empty, all channels.
-#' @param population Return only the events of `population`: a cell type or a
+#' @param population Return only the events of `population`: a population name or a
 #'   path of gates (see [get_frequencies()]).
 #' @param workspace A workspace from [new_workspace()]. `NULL` uses the workspace attached
 #'   to `data` with [set_workspace()].
@@ -272,11 +272,11 @@ get_spillover <- function(data, sample = 1) {
 #' @returns A tibble.
 #' @examples
 #' \dontrun{
-#' samples |> get_cells(CD4, CD8, max_events = 10000)
-#' samples |> get_cells(CD25, Ctla4, workspace = workspace, population = "Tregs")
+#' samples |> get_events(CD4, CD8, max_events = 10000)
+#' samples |> get_events(CD25, Ctla4, workspace = workspace, population = "Tregs")
 #' }
 #' @export
-get_cells <- function(data, ..., population = NULL, max_events = Inf, workspace = NULL) {
+get_events <- function(data, ..., population = NULL, max_events = Inf, workspace = NULL) {
   data <- check_samples(data)
   keys <- vapply(rlang::ensyms(...), rlang::as_string, character(1))
   if (!is.null(population)) {

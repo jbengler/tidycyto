@@ -25,10 +25,10 @@ gadget are computed on these; \code{\link[=get_frequencies]{get_frequencies()}} 
 }
 \description{
 Opens the workspace attached to the samples in a Shiny gadget, to draw,
-adjust and delete gates, define cell types and set the channels' axes, and
+adjust and delete gates, define populations and set the channels' axes, and
 returns the samples with the edited workspace, like \code{\link[utils:edit]{utils::edit()}} returns
 an edited copy. Gates are drawn on a pooled view of all samples (each counting equally, see
-\code{\link[=plot_cells]{plot_cells()}}) or on a single sample, and every sample is shown as a small
+\code{\link[=plot_events]{plot_events()}}) or on a single sample, and every sample is shown as a small
 panel with its percentage, so a gate that fits the pool but not a sample is
 easy to spot.
 }
@@ -38,7 +38,7 @@ easy to spot.
 the corners of a polygon, drag to draw a rectangle, click to set the
 centre of a quadrant gate, or, on a histogram (no y channel), drag to set
 an interval. Drag a corner, centre or end to adjust it.
-\item \strong{Save gate} (or Enter) adds the gate together with a cell type of the
+\item \strong{Save gate} (or Enter) adds the gate together with a population of the
 same name for the path to it, so it becomes part of the gating tree.
 Quadrant gates add four. Backspace undoes, Escape clears.
 \item Click a gate's label to show its population, edit it (drag its handles,

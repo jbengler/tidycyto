@@ -4,10 +4,10 @@
 #' samples and conditions. Every panel shows a population with the gates that
 #' follow it, labelled with their percentages; the panel title names the
 #' population shown. All samples in `data` are pooled, each counting equally
-#' (see [plot_cells()]); filter `data` to show one sample.
+#' (see [plot_events()]); filter `data` to show one sample.
 #'
 #' * With `population = NULL`, the whole gating tree: one row per level of the
-#'   tree, so every cell type of the workspace can be traced back to all events.
+#'   tree, so every population of the workspace can be traced back to all events.
 #' * With a population, only its path: one panel per step, from all events to
 #'   this population, showing only the gates on the path.
 #'
@@ -21,7 +21,7 @@
 #' @param data A tibble of samples from [read_fcs()].
 #' @param workspace A workspace from [new_workspace()]. `NULL` uses the workspace attached
 #'   to `data` with [set_workspace()].
-#' @param population `NULL` for the whole tree, or a cell type or path (see
+#' @param population `NULL` for the whole tree, or a population name or path (see
 #'   [get_frequencies()]) for one path.
 #' @param rows A column of `data` to split rows by, such as `condition` or
 #'   `sample`. With `rows`, the tree is laid out as one row of columns.
@@ -29,7 +29,7 @@
 #'   to leave out scatter and live/dead gates.
 #' @param width,height Panel size in mm. Below about 40 mm, gate names of
 #'   quadrant gates may not fit; pass `gate_names = FALSE` then.
-#' @param ... Passed on to [plot_cells()], for example `gate_names`,
+#' @param ... Passed on to [plot_events()], for example `gate_names`,
 #'   `max_events` or `colors`.
 #'
 #' @returns A tidylayouts layout: print it to view it, save it with
@@ -66,7 +66,7 @@ plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NUL
     path_panels(workspace, resolve_population(workspace, population)$steps)
   }
   if (length(panels) == 0) {
-    cli::cli_abort(c("The workspace has no cell types to draw.", "i" = "Add them with {.fn add_population}."))
+    cli::cli_abort(c("The workspace has no populations to draw.", "i" = "Add them with {.fn add_population}."))
   }
   if (!is.null(steps)) {
     shown <- unique(unlist(lapply(panels, `[[`, "gates")))
@@ -82,7 +82,7 @@ plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NUL
 
   plots <- lapply(seq_along(panels), function(k) {
     p <- panels[[k]]
-    plot <- rlang::inject(plot_cells(
+    plot <- rlang::inject(plot_events(
       data,
       x = !!p$x,
       y = !!p$y,

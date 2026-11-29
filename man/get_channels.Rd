@@ -16,7 +16,7 @@ A tibble with one row per sample and channel and the columns
 }
 \description{
 Lists the channels of each sample. Channels are addressed by \code{name} in
-tidycyto functions such as \code{\link[=plot_cells]{plot_cells()}}: the marker (\verb{$PnS}) if there is
+tidycyto functions such as \code{\link[=plot_events]{plot_events()}}: the marker (\verb{$PnS}) if there is
 one, otherwise the detector (\verb{$PnN}), made syntactic (\code{FSC-A} becomes
 \code{FSC_A}). Markers and detector names are accepted too.
 }

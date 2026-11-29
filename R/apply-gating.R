@@ -100,11 +100,11 @@ path_mask <- function(e, sample, workspace, steps, call = rlang::caller_env()) {
 
 # Populations ----------------------------------------------------------------------------
 
-# A population reference: the name of a cell type, or a path ("Cells > Live").
+# A population reference: the name of a population, or a path ("Cells > Live").
 # Returns the label used in results, the path string and the steps.
 resolve_population <- function(workspace, population, call = rlang::caller_env()) {
   if (!is.character(population) || length(population) != 1 || is.na(population)) {
-    cli::cli_abort("A population must be a single string: a cell type or a path.", call = call)
+    cli::cli_abort("A population must be a single string: a population name or a path.", call = call)
   }
   pops <- workspace$populations
   if (population %in% pops$population) {
@@ -118,7 +118,7 @@ resolve_population <- function(workspace, population, call = rlang::caller_env()
       cli::cli_abort(
         c(
           "Can't find population {.val {population}}.",
-          "i" = "Use a cell type ({.val {unique(pops$population)}}) or a path of gates such as {.val Cells > Live}."
+          "i" = "Use a population name ({.val {unique(pops$population)}}) or a path of gates such as {.val Cells > Live}."
         ),
         call = call
       )
@@ -132,7 +132,7 @@ resolve_populations <- function(workspace, populations, call = rlang::caller_env
   populations <- populations %||% unique(workspace$populations$population)
   if (length(populations) == 0) {
     cli::cli_abort(
-      c("The workspace has no cell types.", "i" = "Add them with {.fn add_population}, or name paths in {.arg populations}."),
+      c("The workspace has no populations.", "i" = "Add them with {.fn add_population}, or name paths in {.arg populations}."),
       call = call
     )
   }
@@ -147,21 +147,21 @@ sample_names <- function(data) {
 
 #' Get population frequencies
 #'
-#' Counts the events of each cell type in each sample and returns a long
+#' Counts the events of each population in each sample and returns a long
 #' tibble, one row per sample and population, ready for tidyplots.
 #'
 #' @param data A tibble of samples from [read_fcs()].
 #' @param workspace A workspace from [new_workspace()]. `NULL` uses the workspace attached
 #'   to `data` with [set_workspace()].
-#' @param populations Cell types (see [add_population()]) or paths of gates
-#'   such as `"Cells > Live > CD3+"`. `NULL` returns all cell types of the
+#' @param populations Populations (see [add_population()]) or paths of gates
+#'   such as `"Cells > Live > CD3+"`. `NULL` returns all populations of the
 #'   workspace.
 #' @param of A population to also report frequencies of, for example `"Cells >
 #'   Live"` for "% of live cells". It must be a step on the path of each
 #'   population, otherwise the frequency is `NA`.
 #'
 #' @returns A tibble with the sample metadata and the columns:
-#'   * `population`: name of the cell type, or the path if not named.
+#'   * `population`: name of the population, or the path if not named.
 #'   * `path`: the path through gates.
 #'   * `parent`: the path of the parent population (`"All events"` for the
 #'     first step).
@@ -230,7 +230,7 @@ is_prefix <- function(prefix, steps) {
 
 #' Get median fluorescence intensities
 #'
-#' Summarises markers within each cell type and sample and returns a long
+#' Summarises markers within each population and sample and returns a long
 #' tibble, one row per sample, population and marker, ready for tidyplots.
 #' Values are compensated and on the linear scale.
 #'

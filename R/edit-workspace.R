@@ -1,10 +1,10 @@
 #' Edit a workspace interactively
 #'
 #' Opens the workspace attached to the samples in a Shiny gadget, to draw,
-#' adjust and delete gates, define cell types and set the channels' axes, and
+#' adjust and delete gates, define populations and set the channels' axes, and
 #' returns the samples with the edited workspace, like [utils::edit()] returns
 #' an edited copy. Gates are drawn on a pooled view of all samples (each counting equally, see
-#' [plot_cells()]) or on a single sample, and every sample is shown as a small
+#' [plot_events()]) or on a single sample, and every sample is shown as a small
 #' panel with its percentage, so a gate that fits the pool but not a sample is
 #' easy to spot.
 #'
@@ -12,7 +12,7 @@
 #'   the corners of a polygon, drag to draw a rectangle, click to set the
 #'   centre of a quadrant gate, or, on a histogram (no y channel), drag to set
 #'   an interval. Drag a corner, centre or end to adjust it.
-#' * **Save gate** (or Enter) adds the gate together with a cell type of the
+#' * **Save gate** (or Enter) adds the gate together with a population of the
 #'   same name for the path to it, so it becomes part of the gating tree.
 #'   Quadrant gates add four. Backspace undoes, Escape clears.
 #' * Click a gate's label to show its population, edit it (drag its handles,
@@ -60,7 +60,7 @@ edit_workspace <- function(data, max_events = 20000,
 # Parent populations to choose from: all events, and every step of every cell
 # type's path. Values are path strings ("" for all events).
 # `keep`: further paths to offer, such as the population shown, which can lose
-# its last cell type when a gate below it is deleted. Kept only while its
+# its last population when a gate below it is deleted. Kept only while its
 # gates exist.
 parent_choices <- function(workspace, keep = character()) {
   pops <- workspace$populations
@@ -125,7 +125,7 @@ editable_gates <- function(workspace, parent, x, y) {
   unique(drawn$gate_set)
 }
 
-# Save a drawn gate into the workspace. New gates also get a cell type per gate
+# Save a drawn gate into the workspace. New gates also get a population per gate
 # (named like the gate) for the path parent > gate, so they become part of the
 # tree. `edit`: name of an existing gate (or quadrant set) to redraw instead.
 commit_gate <- function(workspace, gate, parent, name = NULL, edit = NULL, sample = NULL) {
@@ -153,7 +153,7 @@ path_steps <- function(steps) {
   paste0(ifelse(steps$negate, "!", ""), steps$gate)
 }
 
-# Remove a gate (or quadrant set) and every cell type that uses it.
+# Remove a gate (or quadrant set) and every population that uses it.
 delete_gate <- function(workspace, gate) {
   members <- workspace$gates$gate[workspace$gates$gate_set == workspace$gates$gate_set[workspace$gates$gate == gate]]
   pops <- unique(workspace$populations$population[workspace$populations$gate %in% members])
@@ -390,7 +390,7 @@ proposal_gate <- function(proposal, x, y, transforms, ranges, editing = NULL) {
   list(gate = gate, edit = edit)
 }
 
-# Cell types that use a gate (or any gate of its quadrant set).
+# Populations that use a gate (or any gate of its quadrant set).
 populations_using <- function(workspace, gate) {
   members <- workspace$gates$gate[workspace$gates$gate_set == workspace$gates$gate_set[workspace$gates$gate == gate]]
   unique(workspace$populations$population[workspace$populations$gate %in% members])
@@ -860,7 +860,7 @@ gadget_app <- function(data, workspace, max_events) {
           style = "padding: 0 8px; overflow-y: auto; height: 100%;",
           shiny::fluidRow(
             shiny::column(4, select_with_empty("view", "Draw on", choices = c("All samples, pooled" = "", samples))),
-            shiny::column(3, shiny::selectInput("style", "Display", choices = cell_styles)),
+            shiny::column(3, shiny::selectInput("style", "Display", choices = event_styles)),
             shiny::column(2, shiny::checkboxInput("show_panels", "Every sample", value = FALSE),
                           style = "margin-top: 25px;"),
             shiny::column(3, shiny::conditionalPanel(
@@ -925,7 +925,7 @@ gadget_app <- function(data, workspace, max_events) {
       if (identical(input$view, "")) data else data[samples == input$view, ]
     })
 
-    cells_plot <- function(d, ...) {
+    events_plot <- function(d, ...) {
       shiny::req(input$x)
       # A message in place of the plot, not an error that ends the gadget.
       shiny::validate(shiny::need(
@@ -933,17 +933,17 @@ gadget_app <- function(data, workspace, max_events) {
         "x and y are the same channel. Choose another y, or (histogram)."
       ))
       y <- if (histogram()) NULL else rlang::sym(input$y)
-      rlang::inject(plot_cells(
+      rlang::inject(plot_events(
         d, !!rlang::sym(input$x), !!y,
         population = if (identical(input$parent, "")) NULL else input$parent,
         workspace = state$workspace, max_events = max_events,
-        style = input$style %||% cell_styles[1], ...
+        style = input$style %||% event_styles[1], ...
       ))
     }
 
     # Plots depend on the workspace, view and channels, not on drawing, which
     # happens in the browser.
-    main_plot <- shiny::reactive(cells_plot(view_data()))
+    main_plot <- shiny::reactive(events_plot(view_data()))
 
     # Axis transforms and ranges of the plot shown, in which the browser's
     # points come.
@@ -997,7 +997,7 @@ gadget_app <- function(data, workspace, max_events) {
 
     output$panels <- shiny::renderPlot({
       shiny::req(isTRUE(input$show_panels))
-      p <- cells_plot(data, gate_names = FALSE)
+      p <- events_plot(data, gate_names = FALSE)
       # A roughly square grid makes the panels as large as possible.
       n_panels <- length(unique(data[[input$split]]))
       p <- rlang::inject(tidyplots::split_plot(p, by = !!rlang::sym(input$split), ncol = ceiling(sqrt(n_panels))))
@@ -1118,7 +1118,7 @@ gadget_app <- function(data, workspace, max_events) {
       clear_drawing()
     })
 
-    # Delete: a dialog to pick a gate on this plot, listing the cell types
+    # Delete: a dialog to pick a gate on this plot, listing the populations
     # that go with it.
     show_delete_dialog <- function(selected = NULL) {
       gates <- on_plot()
@@ -1166,7 +1166,7 @@ gadget_app <- function(data, workspace, max_events) {
       }
       target <- child_population(input$parent, gate)
       if (!target %in% parent_choices(state$workspace, state$keep)) {
-        notify(paste0(gate, " is not part of a cell type yet, so it can't be shown as a population."), "warning")
+        notify(paste0(gate, " is not part of a population yet, so it can't be shown."), "warning")
         return()
       }
       shiny::updateSelectInput(session, "parent", selected = target)
@@ -1180,9 +1180,9 @@ gadget_app <- function(data, workspace, max_events) {
       shiny::req(input$delete_gate)
       pops <- populations_using(state$workspace, input$delete_gate)
       shiny::helpText(if (length(pops) == 0) {
-        "No cell type uses it."
+        "No population uses it."
       } else {
-        paste("Also removes the cell type", if (length(pops) > 1) "s" else "", ": ", paste(pops, collapse = ", "), ".", sep = "")
+        paste("Also removes the population", if (length(pops) > 1) "s" else "", ": ", paste(pops, collapse = ", "), ".", sep = "")
       })
     })
 
@@ -1190,15 +1190,15 @@ gadget_app <- function(data, workspace, max_events) {
       deleted <- input$delete_gate
       shiny::removeModal()
       state$workspace <- delete_gate(state$workspace, deleted)
-      # The population shown stays, even if no cell type passes through it now.
+      # The population shown stays, even if no population passes through it now.
       state$keep <- union(state$keep, input$parent)
       shiny::updateSelectInput(session, "parent", choices = parent_choices(state$workspace, state$keep),
                                selected = input$parent)
       clear_drawing()
-      notify(paste0("Deleted ", deleted, " and the cell types using it."))
+      notify(paste0("Deleted ", deleted, " and the populations using it."))
     })
 
-    # Axes: the channel settings of the workspace, shared with plot_cells(). The
+    # Axes: the channel settings of the workspace, shared with plot_events(). The
     # scale follows the channel type (linear for scatter and time,
     # biexponential otherwise). Biexponential axes have a slider for w; the
     # axis range (decades) is set in R, see adjust_channel().

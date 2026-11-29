@@ -26,7 +26,7 @@ attached.
 }
 \description{
 Every channel has one transform and one axis range for the whole
-experiment, stored in the workspace's \code{channels} table: \code{\link[=plot_cells]{plot_cells()}},
+experiment, stored in the workspace's \code{channels} table: \code{\link[=plot_events]{plot_events()}},
 \code{\link[=plot_gating_scheme]{plot_gating_scheme()}} and \code{\link[=edit_workspace]{edit_workspace()}} all use them, so a channel looks
 the same in every plot, and the settings are saved with \code{\link[=write_workspace]{write_workspace()}}.
 }

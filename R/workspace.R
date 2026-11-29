@@ -5,7 +5,7 @@
 #                was drawn in).
 # * vertices:    one row per vertex; `sample` is NA for the default shape and
 #                a sample name for per-sample adjustments.
-# * populations: one row per step of a named cell type's path through gates;
+# * populations: one row per step of a named population's path through gates;
 #                `negate` marks NOT steps.
 # * channels:    default transform per channel, for new gates and plots.
 # It holds no event data, so it can be saved, swapped and compared freely.
@@ -13,7 +13,7 @@
 #' Create a workspace
 #'
 #' A workspace holds what is decided by hand in an analysis: the channel
-#' settings, the gates and the cell types. It holds no event data: the same
+#' settings, the gates and the populations. It holds no event data: the same
 #' workspace is applied to any set of samples, saved with [write_workspace()],
 #' and alternative workspaces can be kept side by side and swapped.
 #'
@@ -24,7 +24,7 @@
 #'   transforms it was drawn in.
 #' * `vertices`: one row per vertex of every gate, in linear data units.
 #'   Rows with a `sample` are per-sample adjustments (see [adjust_gate()]).
-#' * `populations`: one row per step of each cell type, see
+#' * `populations`: one row per step of each population, see
 #'   [add_population()].
 #' * `channels`: the default transform of every channel, used for new gates
 #'   and for plots, so axes are the same across the whole experiment.
@@ -188,7 +188,7 @@ channel_transform <- function(workspace, channel) {
 #' * `adjust_gate()` changes the shape of a gate, for all samples or, with
 #'   `sample`, only for some. Per-sample shapes cover samples that need a
 #'   nudged gate, for example after a shift between batches.
-#' * `remove_gate()` removes a gate that no cell type uses.
+#' * `remove_gate()` removes a gate that no population uses.
 #'
 #' @param x A workspace from [new_workspace()], or a tibble of samples: then the
 #'   workspace attached with [set_workspace()] is updated (a new one is started from
@@ -364,20 +364,20 @@ remove_gate <- function(x, name) {
 
 # Populations -------------------------------------------------------------------------
 
-#' Add and remove cell types
+#' Add and remove populations
 #'
-#' A cell type is a path through gates, read from left to right: each gate is
+#' A population is a path through gates, read from left to right: each gate is
 #' applied to the events of the previous step. `"Cells > Live > CD3+ > CD4+ >
 #' Foxp3+"` defines regulatory T cells. A leading `!` negates a gate:
 #' `"Cells > Live > CD3+ > CD4+ > !Foxp3+"` are conventional CD4 T cells.
 #'
 #' Every step of a path is a population too, named by its path (`"Cells >
-#' Live > CD3+"`), so the frequency of each cell type within its parent is
-#' always defined. Cell types that share the first steps of their paths form
+#' Live > CD3+"`), so the frequency of each population within its parent is
+#' always defined. Populations that share the first steps of their paths form
 #' the gating tree.
 #'
 #' @inheritParams add_gate
-#' @param name Name of the cell type, for example `"Tregs"`.
+#' @param name Name of the population, for example `"Tregs"`.
 #' @param path The path, as a single string with steps separated by `>`, or as
 #'   a character vector of gate names.
 #' @returns The updated workspace, or the samples with the updated workspace
@@ -463,7 +463,7 @@ format.tidycyto_workspace <- function(x, ...) {
   n_over <- length(unique(stats::na.omit(x$vertices$sample)))
   c(
     sprintf(
-      "<workspace> %d gate%s, %d cell type%s, %d channel%s%s",
+      "<workspace> %d gate%s, %d population%s, %d channel%s%s",
       n_gates, if (n_gates == 1) "" else "s",
       n_pops, if (n_pops == 1) "" else "s",
       nrow(x$channels), if (nrow(x$channels) == 1) "" else "s",
@@ -495,7 +495,7 @@ print.tidycyto_workspace <- function(x, ...) {
 }
 
 # Tree of all populations: nodes are path prefixes, labelled by their last
-# step and by the cell types that end there.
+# step and by the populations that end there.
 gating_tree <- function(workspace) {
   pops <- workspace$populations
   pops <- pops[order(match(pops$population, unique(pops$population)), pops$step), ]
@@ -565,7 +565,7 @@ update_workspace <- function(x, f, call = rlang::caller_env()) {
 #' Adjust a channel's axis
 #'
 #' Every channel has one transform and one axis range for the whole
-#' experiment, stored in the workspace's `channels` table: [plot_cells()],
+#' experiment, stored in the workspace's `channels` table: [plot_events()],
 #' [plot_gating_scheme()] and [edit_workspace()] all use them, so a channel looks
 #' the same in every plot, and the settings are saved with [write_workspace()].
 #'

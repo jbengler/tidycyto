@@ -38,7 +38,7 @@ attached.
 \item \code{adjust_gate()} changes the shape of a gate, for all samples or, with
 \code{sample}, only for some. Per-sample shapes cover samples that need a
 nudged gate, for example after a shift between batches.
-\item \code{remove_gate()} removes a gate that no cell type uses.
+\item \code{remove_gate()} removes a gate that no population uses.
 }
 }
 \examples{

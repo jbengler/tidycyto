@@ -46,7 +46,7 @@ tidycyto is experimental: functions and arguments may still change.
 ### What works today, and what is next
 
 tidycyto reads FCS files, compensates them, draws FACS plots, and gates
-cell types, with gates drawn interactively or written in code, returning
+populations, with gates drawn interactively or written in code, returning
 frequencies and MFIs as long tibbles ready for tidyplots.
 
 ## Getting started
@@ -68,7 +68,7 @@ samples
 ### One row per sample
 
 `read_fcs()` takes files or directories and returns one row per FCS file. The
-`events` column holds lazy references to the single-cell data: here
+`events` column holds lazy references to the event data: here
 `141,722 × 14` means 141,722 events in 14 channels. No events are read at this
 point. They are read when a plot or analysis needs them, and then cached for
 the session.
@@ -107,7 +107,7 @@ samples |>
 
 ### Pseudocolor plots
 
-`plot_cells()` pools all samples into one panel, and its strip says so
+`plot_events()` pools all samples into one panel, and its strip says so
 ("All samples (n = 12)"). Every sample counts equally: each event is weighted
 by 1 / (events of its sample), so a big file doesn't dominate the picture. Events are binned on the display scale and
 coloured by local density, as in FlowJo. Each panel is a single raster image,
@@ -119,7 +119,7 @@ zero are displayed instead of piling up on the axis.
 
 ```{r pseudocolor, fig.width = 2.8, fig.height = 2.6}
 samples |>
-  plot_cells(CD4, Foxp3)
+  plot_events(CD4, Foxp3)
 ```
 
 `split_plot()` from tidyplots splits by any metadata column, for example one
@@ -128,7 +128,7 @@ panel per sample:
 ```{r pseudocolor-split, fig.width = 5.5, fig.height = 2.6}
 samples |>
   filter(replicate == 1) |>
-  plot_cells(CD4, Foxp3) |>
+  plot_events(CD4, Foxp3) |>
   split_plot(by = sample)
 ```
 
@@ -137,7 +137,7 @@ Scatter and time channels are linear:
 ```{r scatter, fig.width = 2.8, fig.height = 2.6}
 samples |>
   filter(tube_name == "iLN-C01") |>
-  plot_cells(FSC_A, SSC_A)
+  plot_events(FSC_A, SSC_A)
 ```
 
 ### Styles
@@ -153,8 +153,8 @@ the events, with the events outside the outermost line as dots:
 library(tidylayouts)
 
 new_row(
-  plot_cells(samples, CD4, Foxp3, style = "magma"),
-  plot_cells(samples, CD4, Foxp3, style = "contour")
+  plot_events(samples, CD4, Foxp3, style = "magma"),
+  plot_events(samples, CD4, Foxp3, style = "contour")
 )
 ```
 
@@ -162,21 +162,21 @@ With `color`, contours compare groups in one plot, each group's samples
 counting equally:
 
 ```{r contour-groups, fig.width = 4.2, fig.height = 2.6}
-plot_cells(samples, CD3, CD4, style = "contour", color = group)
+plot_events(samples, CD3, CD4, style = "contour", color = group)
 ```
 
 ### Histograms
 
-With only `x`, `plot_cells()` draws a histogram scaled to the mode:
+With only `x`, `plot_events()` draws a histogram scaled to the mode:
 
 ```{r histogram, fig.width = 2.8, fig.height = 2.6}
 samples |>
-  plot_cells(CD25)
+  plot_events(CD25)
 ```
 
 ### Adjust with tidyplots verbs
 
-`plot_cells()` returns a tidyplot, and `library(tidycyto)` attaches
+`plot_events()` returns a tidyplot, and `library(tidycyto)` attaches
 tidyplots, so plots are adjusted with the tidyplots verbs: `adjust_size()`,
 `adjust_font()`, `adjust_x_axis_title()`, `split_plot()`, `save_plot()` and
 all the others. FACS plots use `theme_cyto()`, a tidyplots theme with a box
@@ -190,29 +190,29 @@ gates) stay where they are:
 
 ```{r decades, fig.width = 2.8, fig.height = 2.6}
 samples |>
-  plot_cells(CD4, Foxp3) |>
+  plot_events(CD4, Foxp3) |>
   adjust_x_axis(limits = decades(3, 5)) |>
   adjust_y_axis(limits = decades(2, 5))
 ```
 
-The same trimming is available directly as `plot_cells(x_decades = c(3, 5))`.
+The same trimming is available directly as `plot_events(x_decades = c(3, 5))`.
 
 Samples sharing a panel are pooled, each counting equally, so here every
 panel shows one group, and its title says how many samples it merges:
 
 ```{r split, fig.width = 5.5, fig.height = 2.6}
 samples |>
-  plot_cells(CD4, Foxp3) |>
+  plot_events(CD4, Foxp3) |>
   split_plot(by = group)
 ```
 
 Transforms are chosen per axis, as `"logicle"`, `"arcsinh"`, `"linear"` or a
-transform object with fixed parameters, in `plot_cells()` or later with
+transform object with fixed parameters, in `plot_events()` or later with
 `adjust_x_axis(transform = )`:
 
 ```{r verbs, fig.width = 2.8, fig.height = 2.6}
 samples |>
-  plot_cells(CD4, Foxp3, colors = c("grey85", "grey40", "black")) |>
+  plot_events(CD4, Foxp3, colors = c("grey85", "grey40", "black")) |>
   adjust_y_axis(transform = transform_logicle(w = 1)) |>
   adjust_x_axis_title("CD4 PE-Cy7") |>
   adjust_y_axis_title("Foxp3 Pacific Blue")
@@ -228,8 +228,8 @@ Like every tidyplot, FACS plots have a fixed panel size in mm, set with
 ``` r
 library(tidylayouts)
 
-p1 <- samples |> filter(tube_name == "iLN-C01") |> plot_cells(FSC_A, SSC_A) |> adjust_size(30, 30)
-p2 <- samples |> filter(tube_name == "iLN-C01") |> plot_cells(CD4, Foxp3) |> adjust_size(30, 30)
+p1 <- samples |> filter(tube_name == "iLN-C01") |> plot_events(FSC_A, SSC_A) |> adjust_size(30, 30)
+p2 <- samples |> filter(tube_name == "iLN-C01") |> plot_events(CD4, Foxp3) |> adjust_size(30, 30)
 
 new_row(p1, p2)
 
@@ -238,15 +238,15 @@ save_plot(p2, "cd4_foxp3.pdf")
 
 ## Gating
 
-### Gates and cell types
+### Gates and populations
 
 A workspace holds what is decided by hand in an analysis: the channel
-settings, the gates and the cell types. It contains no event data, so the
+settings, the gates and the populations. It contains no event data, so the
 same workspace can be applied to any set of samples, and alternative
 workspaces can be kept side by side and swapped.
 
 Gates are geometry: a polygon, rectangle, interval or quadrant on one or two
-channels, in linear data units. Cell types are paths through gates, read from
+channels, in linear data units. Populations are paths through gates, read from
 left to right; `!` negates a gate.
 
 Gating verbs work directly on the samples: they update the workspace attached
@@ -347,7 +347,7 @@ The gadget has three columns:
   plot, for all samples or only the sample shown. The likely choice is
   preselected and the name field is ready for typing, so: draw, Enter, type
   the name, Enter. Backspace undoes the last step and Escape clears the
-  drawing. **Delete gate…** removes a gate and the cell types using it; the
+  drawing. **Delete gate…** removes a gate and the populations using it; the
   population shown stays.
 
 Click a gate's label for a menu: **Show this population** steps into the
@@ -419,12 +419,12 @@ get_mfi(samples, CD25, Ctla4, populations = c("Tregs", "Tconv")) |>
   select(sample, population, marker, value, count)
 ```
 
-`get_cells(samples, CD25, population = "Tregs")` returns the single
+`get_events(samples, CD25, population = "Tregs")` returns the single
 events of a population.
 
 ### Gates in plots
 
-With a workspace attached, `plot_cells()` draws the gates that follow the plotted
+With a workspace attached, `plot_events()` draws the gates that follow the plotted
 population and use the plotted channels, labelled with the percentage of the
 plotted events inside them. Labels follow the panels, so after
 `split_plot(by = group)` they show the mean percentage of each group's
@@ -432,7 +432,7 @@ samples, the same as averaging `get_frequencies()` per group:
 
 ```{r gates, fig.width = 5.5, fig.height = 2.6}
 samples |>
-  plot_cells(CD4, Foxp3, population = "Cells > Live") |>
+  plot_events(CD4, Foxp3, population = "Cells > Live") |>
   split_plot(by = group)
 ```
 
@@ -444,19 +444,19 @@ percentage, `labels = FALSE` hides labels, `gates = FALSE` hides the gates, and
 ### Histogram overlays
 
 With `color`, histograms show one curve per group, each scaled to its own
-mode and pooling its samples equally. `population` accepts several cell types,
-stacked with a `population` column, so cell types can be compared on one
+mode and pooling its samples equally. `population` accepts several populations,
+stacked with a `population` column, so populations can be compared on one
 channel:
 
 ```{r overlay-populations, fig.width = 4, fig.height = 2.8}
-plot_cells(samples, CD25, population = c("Tregs", "Tconv"),
+plot_events(samples, CD25, population = c("Tregs", "Tconv"),
            color = population)
 ```
 
-…or conditions within one cell type, here split by population:
+…or conditions within one population, here split by population:
 
 ```{r overlay-groups, fig.width = 6.4, fig.height = 2.8}
-plot_cells(samples, Ctla4, population = c("Tregs", "Tconv"),
+plot_events(samples, Ctla4, population = c("Tregs", "Tconv"),
            color = group) |>
   split_plot(by = population)
 ```
@@ -468,8 +468,8 @@ sample as its own curve.
 
 `plot_gating_scheme()` draws the gating tree as a
 [tidylayouts](https://github.com/jbengler/tidylayouts) figure: the whole
-tree, or with `population` only the path to one cell type. Like
-`plot_cells()`, it pools all samples; filter `data` to show one sample.
+tree, or with `population` only the path to one population. Like
+`plot_events()`, it pools all samples; filter `data` to show one sample.
 
 ```{r scheme, fig.width = 6.5, fig.height = 2.6}
 plot_gating_scheme(samples, population = "Tregs")
@@ -494,16 +494,16 @@ files):
 check_workspace(samples)
 ```
 
-## Single-cell data
+## Event data
 
-`get_cells()` reads events into one wide tibble with the sample metadata and
+`get_events()` reads events into one wide tibble with the sample metadata and
 one column per requested channel, compensated and on the linear scale. Use
 `max_events` to keep it small: events are thinned evenly over the acquisition,
 which is reproducible without a random seed.
 
-```{r cell-events}
+```{r get-events}
 events <- samples |>
-  get_cells(CD4, Foxp3, CD25, max_events = 5000)
+  get_events(CD4, Foxp3, CD25, max_events = 5000)
 events
 ```
 

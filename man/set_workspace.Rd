@@ -21,8 +21,8 @@ workspace (see \code{\link[=write_workspace]{write_workspace()}}), or \code{NULL
 }
 \description{
 A tibble of samples from \code{\link[=read_fcs]{read_fcs()}} can carry a workspace, so the whole
-analysis lives in one object: \code{\link[=plot_cells]{plot_cells()}}, \code{\link[=get_frequencies]{get_frequencies()}},
-\code{\link[=get_mfi]{get_mfi()}}, \code{\link[=get_cells]{get_cells()}} and \code{\link[=plot_gating_scheme]{plot_gating_scheme()}} use the attached
+analysis lives in one object: \code{\link[=plot_events]{plot_events()}}, \code{\link[=get_frequencies]{get_frequencies()}},
+\code{\link[=get_mfi]{get_mfi()}}, \code{\link[=get_events]{get_events()}} and \code{\link[=plot_gating_scheme]{plot_gating_scheme()}} use the attached
 workspace unless a \code{workspace} is passed explicitly. The workspace stays attached
 through dplyr verbs such as \code{filter()}, \code{mutate()}, \code{arrange()} and joins,
 and the tibble's header shows it.

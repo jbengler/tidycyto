@@ -13,8 +13,8 @@ new_events <- function(x = list()) {
 #' Test if an object is an events vector
 #'
 #' Events vectors are the `events` column of [read_fcs()]. Each element is a
-#' lazy reference to the single-cell data of one FCS file. Values are only read
-#' when needed, for example by [plot_cells()] or [get_cells()], and then
+#' lazy reference to the event data of one FCS file. Values are only read
+#' when needed, for example by [plot_events()] or [get_events()], and then
 #' cached for the session.
 #'
 #' @param x An object.

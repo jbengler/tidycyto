@@ -57,7 +57,7 @@ A gate object.
 }
 \description{
 Gates describe a region in one or two channels. They are added to a workspace
-with \code{\link[=add_gate]{add_gate()}} and combined into cell types with \code{\link[=add_population]{add_population()}}.
+with \code{\link[=add_gate]{add_gate()}} and combined into populations with \code{\link[=add_population]{add_population()}}.
 }
 \details{
 \itemize{
@@ -68,7 +68,7 @@ with \code{\link[=add_gate]{add_gate()}} and combined into cell types with \code
 \item \code{gate_quadrant()}: four gates around a centre point, one per quadrant.
 }
 
-Coordinates are given in linear data units, as in \code{\link[=get_cells]{get_cells()}}. A gate is
+Coordinates are given in linear data units, as in \code{\link[=get_events]{get_events()}}. A gate is
 evaluated in the display space it was drawn in: a polygon is straight-edged
 on the axis transforms given here, or, if \code{NULL}, on the channel transforms
 of the workspace it is added to.

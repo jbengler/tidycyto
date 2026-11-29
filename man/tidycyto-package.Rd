@@ -6,7 +6,7 @@
 \alias{tidycyto-package}
 \title{tidycyto: Tidy Flow Cytometry Analysis}
 \description{
-The goal of 'tidycyto' is to make flow cytometry analysis tidy. FCS files are read into a tibble with one row per sample, while the single-cell data stay on disk and are read lazily. Compensated events are displayed in publication-ready FACS plots on biexponential (logicle) scales, built as 'tidyplots'.
+The goal of 'tidycyto' is to make flow cytometry analysis tidy. FCS files are read into a tibble with one row per sample, while the event data stay on disk and are read lazily. Compensated events are displayed in publication-ready FACS plots on biexponential (logicle) scales, built as 'tidyplots'.
 }
 \author{
 \strong{Maintainer}: Jan Broder Engler \email{broder.engler@gmail.com} (\href{https://orcid.org/0000-0002-3169-2076}{ORCID}) [copyright holder]

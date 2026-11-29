@@ -13,7 +13,7 @@ test_that("set_workspace attaches, replaces and detaches a workspace", {
   g <- cluster_workspace()
   a <- set_workspace(s, g)
   expect_identical(get_workspace(a), g)
-  expect_match(tbl_sum(a)[["Workspace"]], "6 gates, 3 cell types \\(CD4 T, CD8 T, Not CD4\\)")
+  expect_match(tbl_sum(a)[["Workspace"]], "6 gates, 3 populations \\(CD4 T, CD8 T, Not CD4\\)")
   g2 <- remove_population(g, "Not CD4")
   expect_identical(get_workspace(set_workspace(a, g2)), g2)
   expect_null(get_workspace(set_workspace(a, NULL)))
@@ -71,8 +71,8 @@ test_that("functions use the attached workspace, explicit workspace wins", {
   f <- get_frequencies(s, "CD4 T")
   expect_equal(f$count, c(300L, 300L))
   expect_equal(get_mfi(s, CD4, populations = "CD4 T")$count, c(300L, 300L))
-  expect_equal(nrow(get_cells(s, CD4, population = "CD8 T")), 400)
-  p <- plot_cells(s, CD4, CD8, population = "Cells")
+  expect_equal(nrow(get_events(s, CD4, population = "CD8 T")), 400)
+  p <- plot_events(s, CD4, CD8, population = "Cells")
   expect_true(any(vapply(p$layers, function(l) inherits(l$stat, "StatGateFraction"), logical(1))))
 
   other <- cluster_workspace() |>
@@ -90,10 +90,10 @@ test_that("a lost workspace gives an error, not a silent fallback", {
   s <- cluster_samples()
   expect_error(get_frequencies(s), "No workspace to use")
   expect_error(get_mfi(s, CD4), "No workspace to use")
-  expect_error(plot_cells(s, CD4, population = "CD4 T"), "No workspace to use")
+  expect_error(plot_events(s, CD4, population = "CD4 T"), "No workspace to use")
   expect_error(plot_gating_scheme(s), "No workspace to use")
   # Plots without a population don't need a workspace.
-  expect_s3_class(plot_cells(s, CD4, CD8), "tidyplot")
+  expect_s3_class(plot_events(s, CD4, CD8), "tidyplot")
 })
 
 test_that("workspace verbs update the workspace attached to samples", {

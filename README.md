@@ -32,8 +32,8 @@ tidycyto is experimental: functions and arguments may still change.
 ### What works today, and what is next
 
 tidycyto reads FCS files, compensates them, draws FACS plots, and gates
-cell types, with gates drawn interactively or written in code, returning
-frequencies and MFIs as long tibbles ready for tidyplots.
+populations, with gates drawn interactively or written in code,
+returning frequencies and MFIs as long tibbles ready for tidyplots.
 
 ## Getting started
 
@@ -70,10 +70,10 @@ samples
 ### One row per sample
 
 `read_fcs()` takes files or directories and returns one row per FCS
-file. The `events` column holds lazy references to the single-cell data:
-here `141,722 × 14` means 141,722 events in 14 channels. No events are
-read at this point. They are read when a plot or analysis needs them,
-and then cached for the session.
+file. The `events` column holds lazy references to the event data: here
+`141,722 × 14` means 141,722 events in 14 channels. No events are read
+at this point. They are read when a plot or analysis needs them, and
+then cached for the session.
 
 ### Channels and markers
 
@@ -143,7 +143,7 @@ samples |>
 
 ### Pseudocolor plots
 
-`plot_cells()` pools all samples into one panel, and its strip says so
+`plot_events()` pools all samples into one panel, and its strip says so
 (“All samples (n = 12)”). Every sample counts equally: each event is
 weighted by 1 / (events of its sample), so a big file doesn’t dominate
 the picture. Events are binned on the display scale and coloured by
@@ -156,7 +156,7 @@ events below zero are displayed instead of piling up on the axis.
 
 ``` r
 samples |>
-  plot_cells(CD4, Foxp3)
+  plot_events(CD4, Foxp3)
 ```
 
 ![](man/figures/README-pseudocolor-1.png)<!-- -->
@@ -167,7 +167,7 @@ one panel per sample:
 ``` r
 samples |>
   filter(replicate == 1) |>
-  plot_cells(CD4, Foxp3) |>
+  plot_events(CD4, Foxp3) |>
   split_plot(by = sample)
 ```
 
@@ -178,7 +178,7 @@ Scatter and time channels are linear:
 ``` r
 samples |>
   filter(tube_name == "iLN-C01") |>
-  plot_cells(FSC_A, SSC_A)
+  plot_events(FSC_A, SSC_A)
 ```
 
 ![](man/figures/README-scatter-1.png)<!-- -->
@@ -197,8 +197,8 @@ outermost line as dots:
 library(tidylayouts)
 
 new_row(
-  plot_cells(samples, CD4, Foxp3, style = "magma"),
-  plot_cells(samples, CD4, Foxp3, style = "contour")
+  plot_events(samples, CD4, Foxp3, style = "magma"),
+  plot_events(samples, CD4, Foxp3, style = "contour")
 )
 ```
 
@@ -208,25 +208,25 @@ With `color`, contours compare groups in one plot, each group’s samples
 counting equally:
 
 ``` r
-plot_cells(samples, CD3, CD4, style = "contour", color = group)
+plot_events(samples, CD3, CD4, style = "contour", color = group)
 ```
 
 ![](man/figures/README-contour-groups-1.png)<!-- -->
 
 ### Histograms
 
-With only `x`, `plot_cells()` draws a histogram scaled to the mode:
+With only `x`, `plot_events()` draws a histogram scaled to the mode:
 
 ``` r
 samples |>
-  plot_cells(CD25)
+  plot_events(CD25)
 ```
 
 ![](man/figures/README-histogram-1.png)<!-- -->
 
 ### Adjust with tidyplots verbs
 
-`plot_cells()` returns a tidyplot, and `library(tidycyto)` attaches
+`plot_events()` returns a tidyplot, and `library(tidycyto)` attaches
 tidyplots, so plots are adjusted with the tidyplots verbs:
 `adjust_size()`, `adjust_font()`, `adjust_x_axis_title()`,
 `split_plot()`, `save_plot()` and all the others. FACS plots use
@@ -241,7 +241,7 @@ transform, so events (and, later, gates) stay where they are:
 
 ``` r
 samples |>
-  plot_cells(CD4, Foxp3) |>
+  plot_events(CD4, Foxp3) |>
   adjust_x_axis(limits = decades(3, 5)) |>
   adjust_y_axis(limits = decades(2, 5))
 ```
@@ -249,26 +249,26 @@ samples |>
 ![](man/figures/README-decades-1.png)<!-- -->
 
 The same trimming is available directly as
-`plot_cells(x_decades = c(3, 5))`.
+`plot_events(x_decades = c(3, 5))`.
 
 Samples sharing a panel are pooled, each counting equally, so here every
 panel shows one group, and its title says how many samples it merges:
 
 ``` r
 samples |>
-  plot_cells(CD4, Foxp3) |>
+  plot_events(CD4, Foxp3) |>
   split_plot(by = group)
 ```
 
 ![](man/figures/README-split-1.png)<!-- -->
 
 Transforms are chosen per axis, as `"logicle"`, `"arcsinh"`, `"linear"`
-or a transform object with fixed parameters, in `plot_cells()` or later
+or a transform object with fixed parameters, in `plot_events()` or later
 with `adjust_x_axis(transform = )`:
 
 ``` r
 samples |>
-  plot_cells(CD4, Foxp3, colors = c("grey85", "grey40", "black")) |>
+  plot_events(CD4, Foxp3, colors = c("grey85", "grey40", "black")) |>
   adjust_y_axis(transform = transform_logicle(w = 1)) |>
   adjust_x_axis_title("CD4 PE-Cy7") |>
   adjust_y_axis_title("Foxp3 Pacific Blue")
@@ -286,8 +286,8 @@ Like every tidyplot, FACS plots have a fixed panel size in mm, set with
 ``` r
 library(tidylayouts)
 
-p1 <- samples |> filter(tube_name == "iLN-C01") |> plot_cells(FSC_A, SSC_A) |> adjust_size(30, 30)
-p2 <- samples |> filter(tube_name == "iLN-C01") |> plot_cells(CD4, Foxp3) |> adjust_size(30, 30)
+p1 <- samples |> filter(tube_name == "iLN-C01") |> plot_events(FSC_A, SSC_A) |> adjust_size(30, 30)
+p2 <- samples |> filter(tube_name == "iLN-C01") |> plot_events(CD4, Foxp3) |> adjust_size(30, 30)
 
 new_row(p1, p2)
 
@@ -296,15 +296,15 @@ save_plot(p2, "cd4_foxp3.pdf")
 
 ## Gating
 
-### Gates and cell types
+### Gates and populations
 
 A workspace holds what is decided by hand in an analysis: the channel
-settings, the gates and the cell types. It contains no event data, so
+settings, the gates and the populations. It contains no event data, so
 the same workspace can be applied to any set of samples, and alternative
 workspaces can be kept side by side and swapped.
 
 Gates are geometry: a polygon, rectangle, interval or quadrant on one or
-two channels, in linear data units. Cell types are paths through gates,
+two channels, in linear data units. Populations are paths through gates,
 read from left to right; `!` negates a gate.
 
 Gating verbs work directly on the samples: they update the workspace
@@ -325,7 +325,7 @@ samples <- samples |>
 
 samples
 #> # A cytometry tibble: 12 x 10
-#> # Workspace:          6 gates, 2 cell types (Tregs, Tconv)
+#> # Workspace:          6 gates, 2 populations (Tregs, Tconv)
 #>    sample         events n_events n_channels cytometer date       tube_name filepath group replicate
 #>    <chr>        <events>    <int>      <int> <chr>     <date>     <chr>     <chr>    <chr>     <int>
 #>  1 Exp002-~ 141,722 x 14   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1
@@ -348,7 +348,7 @@ it:
 
 ``` r
 get_workspace(samples)
-#> <workspace> 6 gates, 2 cell types, 14 channels
+#> <workspace> 6 gates, 2 populations, 14 channels
 #> 
 #> All events
 #> \-Cells
@@ -441,7 +441,7 @@ The gadget has three columns:
   likely choice is preselected and the name field is ready for typing,
   so: draw, Enter, type the name, Enter. Backspace undoes the last step
   and Escape clears the drawing. **Delete gate…** removes a gate and the
-  cell types using it; the population shown stays.
+  populations using it; the population shown stays.
 
 Click a gate’s label for a menu: **Show this population** steps into the
 gate, **Edit** puts handles on the gate to drag (then Enter to save; for
@@ -544,12 +544,12 @@ get_mfi(samples, CD25, Ctla4, populations = c("Tregs", "Tconv")) |>
 #> # i 38 more rows
 ```
 
-`get_cells(samples, CD25, population = "Tregs")` returns the single
+`get_events(samples, CD25, population = "Tregs")` returns the single
 events of a population.
 
 ### Gates in plots
 
-With a workspace attached, `plot_cells()` draws the gates that follow
+With a workspace attached, `plot_events()` draws the gates that follow
 the plotted population and use the plotted channels, labelled with the
 percentage of the plotted events inside them. Labels follow the panels,
 so after `split_plot(by = group)` they show the mean percentage of each
@@ -557,7 +557,7 @@ group’s samples, the same as averaging `get_frequencies()` per group:
 
 ``` r
 samples |>
-  plot_cells(CD4, Foxp3, population = "Cells > Live") |>
+  plot_events(CD4, Foxp3, population = "Cells > Live") |>
   split_plot(by = group)
 ```
 
@@ -573,20 +573,20 @@ some.
 
 With `color`, histograms show one curve per group, each scaled to its
 own mode and pooling its samples equally. `population` accepts several
-cell types, stacked with a `population` column, so cell types can be
+populations, stacked with a `population` column, so populations can be
 compared on one channel:
 
 ``` r
-plot_cells(samples, CD25, population = c("Tregs", "Tconv"),
+plot_events(samples, CD25, population = c("Tregs", "Tconv"),
            color = population)
 ```
 
 ![](man/figures/README-overlay-populations-1.png)<!-- -->
 
-…or conditions within one cell type, here split by population:
+…or conditions within one population, here split by population:
 
 ``` r
-plot_cells(samples, Ctla4, population = c("Tregs", "Tconv"),
+plot_events(samples, Ctla4, population = c("Tregs", "Tconv"),
            color = group) |>
   split_plot(by = population)
 ```
@@ -600,8 +600,8 @@ every sample as its own curve.
 
 `plot_gating_scheme()` draws the gating tree as a
 [tidylayouts](https://github.com/jbengler/tidylayouts) figure: the whole
-tree, or with `population` only the path to one cell type. Like
-`plot_cells()`, it pools all samples; filter `data` to show one sample.
+tree, or with `population` only the path to one population. Like
+`plot_events()`, it pools all samples; filter `data` to show one sample.
 
 ``` r
 plot_gating_scheme(samples, population = "Tregs")
@@ -632,16 +632,17 @@ check_workspace(samples)
 #> v Workspace fits the data: 6 gates on 5 channels in 12 samples.
 ```
 
-## Single-cell data
+## Event data
 
-`get_cells()` reads events into one wide tibble with the sample metadata
-and one column per requested channel, compensated and on the linear
-scale. Use `max_events` to keep it small: events are thinned evenly over
-the acquisition, which is reproducible without a random seed.
+`get_events()` reads events into one wide tibble with the sample
+metadata and one column per requested channel, compensated and on the
+linear scale. Use `max_events` to keep it small: events are thinned
+evenly over the acquisition, which is reproducible without a random
+seed.
 
 ``` r
 events <- samples |>
-  get_cells(CD4, Foxp3, CD25, max_events = 5000)
+  get_events(CD4, Foxp3, CD25, max_events = 5000)
 events
 #> # A tibble: 60,000 x 12
 #>    sample   n_events n_channels cytometer date       tube_name filepath group replicate    CD4 Foxp3

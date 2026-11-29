@@ -20,7 +20,7 @@ A workspace.
 }
 \description{
 A workspace holds what is decided by hand in an analysis: the channel
-settings, the gates and the cell types. It holds no event data: the same
+settings, the gates and the populations. It holds no event data: the same
 workspace is applied to any set of samples, saved with \code{\link[=write_workspace]{write_workspace()}},
 and alternative workspaces can be kept side by side and swapped.
 }
@@ -32,7 +32,7 @@ joined with dplyr:
 transforms it was drawn in.
 \item \code{vertices}: one row per vertex of every gate, in linear data units.
 Rows with a \code{sample} are per-sample adjustments (see \code{\link[=adjust_gate]{adjust_gate()}}).
-\item \code{populations}: one row per step of each cell type, see
+\item \code{populations}: one row per step of each population, see
 \code{\link[=add_population]{add_population()}}.
 \item \code{channels}: the default transform of every channel, used for new gates
 and for plots, so axes are the same across the whole experiment.

@@ -9,15 +9,15 @@
 # - adjust_colors() should recolour a continuous fill that comes from a layer
 #   (the density raster); today it assumes the plot-level `.single_color` fill.
 # - adjust_x_axis()/adjust_y_axis() don't set `guide_axis(minor.ticks = TRUE)`;
-#   plot_cells() adds it with guides(), which survives axis rebuilds.
+#   plot_events() adds it with guides(), which survives axis rebuilds.
 # - adjust_y_axis() does nothing when y is computed by a stat (histograms), as
-#   is_continuous() only looks at mapped data; plot_cells() sets that scale
+#   is_continuous() only looks at mapped data; plot_events() sets that scale
 #   with ggplot2 directly.
 # - adjust_font() should also set theme(geom = element_geom(fontsize =
 #   fontsize)), so text layers that use from_theme(fontsize), such as
 #   tidycyto's gate labels, follow it; theme_cyto() does this already.
 # - A title given to adjust_x_axis(title = ) lives in the scale and overrides
-#   a later adjust_x_axis_title(); plot_cells() uses the title verbs only.
+#   a later adjust_x_axis_title(); plot_events() uses the title verbs only.
 
 # Biexponential transforms ------------------------------------------------------------
 
@@ -330,7 +330,7 @@ check_decade <- function(x, arg = rlang::caller_arg(x), call = rlang::caller_env
 # TIDYPLOTS: move to tidyplots (R/colors.R)
 #' Pseudocolor colours
 #'
-#' The default density gradient of [plot_cells()], from low (blue) to high
+#' The default density gradient of [plot_events()], from low (blue) to high
 #' (red) density, as in FlowJo.
 #'
 #' @format A character vector of colours.

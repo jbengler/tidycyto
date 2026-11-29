@@ -18,7 +18,7 @@ plot_gating_scheme(
 \arguments{
 \item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}.}
 
-\item{population}{\code{NULL} for the whole tree, or a cell type or path (see
+\item{population}{\code{NULL} for the whole tree, or a population name or path (see
 \code{\link[=get_frequencies]{get_frequencies()}}) for one path.}
 
 \item{rows}{A column of \code{data} to split rows by, such as \code{condition} or
@@ -33,7 +33,7 @@ to \code{data} with \code{\link[=set_workspace]{set_workspace()}}.}
 \item{width, height}{Panel size in mm. Below about 40 mm, gate names of
 quadrant gates may not fit; pass \code{gate_names = FALSE} then.}
 
-\item{...}{Passed on to \code{\link[=plot_cells]{plot_cells()}}, for example \code{gate_names},
+\item{...}{Passed on to \code{\link[=plot_events]{plot_events()}}, for example \code{gate_names},
 \code{max_events} or \code{colors}.}
 }
 \value{
@@ -46,12 +46,12 @@ Draws the gating scheme as a figure, for the methods section or to compare
 samples and conditions. Every panel shows a population with the gates that
 follow it, labelled with their percentages; the panel title names the
 population shown. All samples in \code{data} are pooled, each counting equally
-(see \code{\link[=plot_cells]{plot_cells()}}); filter \code{data} to show one sample.
+(see \code{\link[=plot_events]{plot_events()}}); filter \code{data} to show one sample.
 }
 \details{
 \itemize{
 \item With \code{population = NULL}, the whole gating tree: one row per level of the
-tree, so every cell type of the workspace can be traced back to all events.
+tree, so every population of the workspace can be traced back to all events.
 \item With a population, only its path: one panel per step, from all events to
 this population, showing only the gates on the path.
 }

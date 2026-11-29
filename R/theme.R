@@ -1,22 +1,22 @@
 #' FACS plot theme
 #'
 #' A tidyplots theme with a closed box around each panel, as in FlowJo.
-#' [plot_cells()] uses it by default; switch to the open axes of tidyplots
+#' [plot_events()] uses it by default; switch to the open axes of tidyplots
 #' with `theme_tidyplot()`, or back with `theme_cyto()`. `fontsize` also sets
 #' the size of the gate labels.
 #'
-#' @param plot A tidyplot, usually from [plot_cells()].
+#' @param plot A tidyplot, usually from [plot_events()].
 #' @param fontsize Font size in points.
 #' @returns The plot with the theme applied.
 #' @examples
 #' \dontrun{
-#' plot_cells(samples, CD4, Foxp3) |> theme_tidyplot()
-#' plot_cells(samples, CD4, Foxp3) |> theme_cyto(fontsize = 6)
+#' plot_events(samples, CD4, Foxp3) |> theme_tidyplot()
+#' plot_events(samples, CD4, Foxp3) |> theme_cyto(fontsize = 6)
 #' }
 #' @export
 theme_cyto <- function(plot, fontsize = 7) {
   if (!inherits(plot, "tidyplot")) {
-    cli::cli_abort("{.arg plot} must be a tidyplot, for example from {.fn plot_cells}.")
+    cli::cli_abort("{.arg plot} must be a tidyplot, for example from {.fn plot_events}.")
   }
   ink <- plot$tidyplot$ink %||% "#000000"
   tidyplots::theme_tidyplot(plot, fontsize = fontsize) +

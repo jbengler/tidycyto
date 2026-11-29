@@ -36,7 +36,7 @@ test_that("paths, intermediate steps and references", {
   expect_equal(r$percent_of_reference, c(100 * 300 / 900, NA))
 
   expect_error(get_frequencies(s, workspace = g, "Nope"), "Can't find population")
-  expect_error(get_frequencies(s, workspace = new_workspace()), "no cell types")
+  expect_error(get_frequencies(s, workspace = new_workspace()), "no populations")
 })
 
 test_that("per-sample gate adjustments apply to their sample only", {
@@ -83,14 +83,14 @@ test_that("MFI summarises markers per population", {
   expect_error(get_mfi(s, workspace = cluster_workspace()), "at least one marker")
 })
 
-test_that("get_cells returns the events of a population", {
+test_that("get_events returns the events of a population", {
   s <- cluster_samples()
   g <- cluster_workspace()
-  ev <- get_cells(s, CD4, CD8, workspace = g, population = "CD8 T")
+  ev <- get_events(s, CD4, CD8, workspace = g, population = "CD8 T")
   expect_equal(nrow(ev), 400)
   expect_true(all(ev$CD8 > 1000))
-  expect_equal(nrow(get_cells(s, CD4, workspace = g, population = "CD8 T", max_events = 50)), 100)
-  expect_error(get_cells(s, CD4, population = "CD8 T"), "No workspace")
+  expect_equal(nrow(get_events(s, CD4, workspace = g, population = "CD8 T", max_events = 50)), 100)
+  expect_error(get_events(s, CD4, population = "CD8 T"), "No workspace")
 })
 
 test_that("gate masks are cached", {
@@ -107,7 +107,7 @@ test_that("gates on unknown channels give an informative error", {
   s <- cluster_samples()
   g <- new_workspace() |> add_gate("X", gate_interval(Foxp3, min = 1)) |> add_population("X", "X")
   expect_error(get_frequencies(s, workspace = g), "don't have")
-  expect_error(get_cells(s, CD4, workspace = g, population = "X"), "don't have")
+  expect_error(get_events(s, CD4, workspace = g, population = "X"), "don't have")
 })
 
 test_that("check_workspace reports problems between workspace and data", {

@@ -17,8 +17,8 @@ new_cyto_tbl <- function(x, workspace = NULL) {
 #' Attach a workspace to samples
 #'
 #' A tibble of samples from [read_fcs()] can carry a workspace, so the whole
-#' analysis lives in one object: [plot_cells()], [get_frequencies()],
-#' [get_mfi()], [get_cells()] and [plot_gating_scheme()] use the attached
+#' analysis lives in one object: [plot_events()], [get_frequencies()],
+#' [get_mfi()], [get_events()] and [plot_gating_scheme()] use the attached
 #' workspace unless a `workspace` is passed explicitly. The workspace stays attached
 #' through dplyr verbs such as `filter()`, `mutate()`, `arrange()` and joins,
 #' and the tibble's header shows it.
@@ -101,7 +101,7 @@ workspace_summary <- function(workspace) {
   shown <- if (length(pops) > 4) c(pops[1:4], "...") else pops
   paste0(
     n_gates, " gate", if (n_gates == 1) "" else "s", ", ",
-    length(pops), " cell type", if (length(pops) == 1) "" else "s",
+    length(pops), " population", if (length(pops) == 1) "" else "s",
     if (length(pops) > 0) paste0(" (", paste(shown, collapse = ", "), ")") else ""
   )
 }

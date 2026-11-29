@@ -18,8 +18,8 @@ get_mfi(
 \item{...}{Markers (channels) to summarise, as names or strings (see
 \code{\link[=get_channels]{get_channels()}}).}
 
-\item{populations}{Cell types (see \code{\link[=add_population]{add_population()}}) or paths of gates
-such as \code{"Cells > Live > CD3+"}. \code{NULL} returns all cell types of the
+\item{populations}{Populations (see \code{\link[=add_population]{add_population()}}) or paths of gates
+such as \code{"Cells > Live > CD3+"}. \code{NULL} returns all populations of the
 workspace.}
 
 \item{statistic}{\code{"median"} (the usual MFI) or \code{"mean"}.}
@@ -33,7 +33,7 @@ A tibble with the sample metadata and the columns \code{population},
 based on; \code{value} is \code{NA} if there are none).
 }
 \description{
-Summarises markers within each cell type and sample and returns a long
+Summarises markers within each population and sample and returns a long
 tibble, one row per sample, population and marker, ready for tidyplots.
 Values are compensated and on the linear scale.
 }

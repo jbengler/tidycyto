@@ -3,7 +3,7 @@
 \name{add_population}
 \alias{add_population}
 \alias{remove_population}
-\title{Add and remove cell types}
+\title{Add and remove populations}
 \usage{
 add_population(x, name, path)
 
@@ -14,7 +14,7 @@ remove_population(x, name)
 workspace attached with \code{\link[=set_workspace]{set_workspace()}} is updated (a new one is started from
 the samples if none is attached), and the samples are returned.}
 
-\item{name}{Name of the cell type, for example \code{"Tregs"}.}
+\item{name}{Name of the population, for example \code{"Tregs"}.}
 
 \item{path}{The path, as a single string with steps separated by \code{>}, or as
 a character vector of gate names.}
@@ -24,13 +24,13 @@ The updated workspace, or the samples with the updated workspace
 attached.
 }
 \description{
-A cell type is a path through gates, read from left to right: each gate is
+A population is a path through gates, read from left to right: each gate is
 applied to the events of the previous step. \code{"Cells > Live > CD3+ > CD4+ > Foxp3+"} defines regulatory T cells. A leading \code{!} negates a gate:
 \code{"Cells > Live > CD3+ > CD4+ > !Foxp3+"} are conventional CD4 T cells.
 }
 \details{
-Every step of a path is a population too, named by its path (\code{"Cells > Live > CD3+"}), so the frequency of each cell type within its parent is
-always defined. Cell types that share the first steps of their paths form
+Every step of a path is a population too, named by its path (\code{"Cells > Live > CD3+"}), so the frequency of each population within its parent is
+always defined. Populations that share the first steps of their paths form
 the gating tree.
 }
 \examples{

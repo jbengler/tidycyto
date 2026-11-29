@@ -30,10 +30,10 @@ test_that("gates_for_plot finds the gates that follow a population", {
   expect_equal(nrow(sel), 4)
 })
 
-test_that("plot_cells draws gates with frequency labels", {
+test_that("plot_events draws gates with frequency labels", {
   s <- cluster_samples()
   g <- cluster_workspace()
-  p <- plot_cells(s, CD4, CD8, workspace = g, population = "Cells")
+  p <- plot_events(s, CD4, CD8, workspace = g, population = "Cells")
   expect_s3_class(p, "tidyplot")
   expect_true("StatGateFraction" %in% layer_classes(p))
   labs <- label_data(p)
@@ -43,12 +43,12 @@ test_that("plot_cells draws gates with frequency labels", {
   expect_equal(nrow(label_data(split_plot(p, by = sample))), 8)
   expect_true(all(is.infinite(labs$x)))
 
-  unnamed <- plot_cells(s, CD4, CD8, workspace = g, population = "Cells", gate_names = FALSE)
+  unnamed <- plot_events(s, CD4, CD8, workspace = g, population = "Cells", gate_names = FALSE)
   expect_setequal(unique(label_data(unnamed)$label), c("33.3", "22.2", "44.4", "0.0"))
 
-  no_labels <- plot_cells(s, CD4, CD8, workspace = g, population = "Cells", labels = FALSE)
+  no_labels <- plot_events(s, CD4, CD8, workspace = g, population = "Cells", labels = FALSE)
   expect_false("StatGateFraction" %in% layer_classes(no_labels))
-  no_gates <- plot_cells(s, CD4, CD8, workspace = g, population = "Cells", gates = FALSE)
+  no_gates <- plot_events(s, CD4, CD8, workspace = g, population = "Cells", gates = FALSE)
   expect_equal(length(no_gates$layers), 1)
   expect_no_error(ggplot2::ggplotGrob(p))
 })
@@ -56,19 +56,19 @@ test_that("plot_cells draws gates with frequency labels", {
 test_that("labels follow the panels", {
   s <- cluster_samples()
   s$group <- c("a", "a")
-  p <- plot_cells(s, FSC_A, SSC_A, workspace = cluster_workspace()) |>
+  p <- plot_events(s, FSC_A, SSC_A, workspace = cluster_workspace()) |>
     tidyplots::split_plot(by = group)
   labs <- label_data(p)
   expect_equal(nrow(labs), 1)
   expect_equal(labs$label, "Cells\n90.0")
 })
 
-test_that("plot_cells plots the events of a population", {
+test_that("plot_events plots the events of a population", {
   s <- cluster_samples()
-  p <- plot_cells(s[1, ], CD4, CD8, workspace = cluster_workspace(), population = "CD8 T")
+  p <- plot_events(s[1, ], CD4, CD8, workspace = cluster_workspace(), population = "CD8 T")
   expect_equal(nrow(p$data), 200)
-  expect_error(plot_cells(s, CD4, CD8, population = "CD8 T"), "No workspace")
-  expect_error(plot_cells(s, CD4, CD8, workspace = cluster_workspace(), gates = 1), "gates")
+  expect_error(plot_events(s, CD4, CD8, population = "CD8 T"), "No workspace")
+  expect_error(plot_events(s, CD4, CD8, workspace = cluster_workspace(), gates = 1), "gates")
 })
 
 test_that("axes use gate and workspace transforms", {
@@ -77,20 +77,20 @@ test_that("axes use gate and workspace transforms", {
     add_gate("P", gate_polygon(CD4, CD8, data.frame(x = c(1, 100, 100), y = c(1, 1, 100)),
                                x_transform = transform_logicle(w = 1.2))) |>
     add_population("P", "P")
-  p <- plot_cells(s[1, ], CD4, CD8, workspace = g)
+  p <- plot_events(s[1, ], CD4, CD8, workspace = g)
   tr <- built(p)$layout$panel_scales_x[[1]]$get_transformation()
   expect_equal(tr$params$w, 1.2)
   # CD8 has no gate transform of its own here, so the channel default is used.
   ty <- built(p)$layout$panel_scales_y[[1]]$get_transformation()
   expect_equal(ty$params$w, g$channels$w[g$channels$channel == "CD8"])
   # Explicit transforms win.
-  p2 <- plot_cells(s[1, ], CD4, CD8, workspace = g, x_transform = "arcsinh")
+  p2 <- plot_events(s[1, ], CD4, CD8, workspace = g, x_transform = "arcsinh")
   expect_equal(built(p2)$layout$panel_scales_x[[1]]$get_transformation()$params$type, "arcsinh")
 })
 
 test_that("histograms draw interval gates above the curve", {
   s <- cluster_samples()
-  p <- plot_cells(s[1, ], CD4, workspace = cluster_workspace(), population = "Cells")
+  p <- plot_events(s[1, ], CD4, workspace = cluster_workspace(), population = "Cells")
   labs <- label_data(p)
   expect_equal(labs$label, "CD4+ 33.3")
   expect_gt(labs$y, 100)
@@ -118,7 +118,7 @@ test_that("per-sample adjustments are drawn in their own panel", {
   s <- cluster_samples()
   g <- cluster_workspace() |>
     adjust_gate("Cells", gate_rectangle(FSC_A, SSC_A, xmin = 2e5), sample = "s2")
-  p <- plot_cells(s, FSC_A, SSC_A, workspace = g) |> split_plot(by = sample)
+  p <- plot_events(s, FSC_A, SSC_A, workspace = g) |> split_plot(by = sample)
   outlines <- built(p)$data[[which(layer_classes(p) == "StatIdentity")[1]]]
   expect_equal(length(unique(outlines$PANEL)), 2)
   labs <- label_data(p)
@@ -145,12 +145,12 @@ test_that("plot_gating_scheme arranges the tree, a path, rows and steps", {
 
   expect_error(plot_gating_scheme(s, workspace = g, rows = nope), "Can't find column")
   expect_error(plot_gating_scheme(s, workspace = g, steps = "Nope"), "not part of")
-  expect_error(plot_gating_scheme(s, workspace = new_workspace()), "no cell types")
+  expect_error(plot_gating_scheme(s, workspace = new_workspace()), "no populations")
 })
 
 test_that("theme_cyto draws a box around the panel", {
   s <- cluster_samples()
-  p <- plot_cells(s[1, ], CD4, CD8)
+  p <- plot_events(s[1, ], CD4, CD8)
   expect_s3_class(p$theme$panel.border, "ggplot2::element_rect")
   expect_s3_class(p$theme$axis.line, "ggplot2::element_blank")
   open <- tidyplots::theme_tidyplot(p)
@@ -165,7 +165,7 @@ test_that("histograms overlay curves by colour", {
   s$condition <- c("ctrl", "treated")
   g <- cluster_workspace()
 
-  p <- plot_cells(s, CD4, workspace = g, population = "Cells", color = condition)
+  p <- plot_events(s, CD4, workspace = g, population = "Cells", color = condition)
   d <- built(p)$data[[1]]
   expect_equal(length(unique(d$group)), 2)
   # Each curve is scaled to its own mode.
@@ -174,32 +174,32 @@ test_that("histograms overlay curves by colour", {
   expect_no_error(ggplot2::ggplotGrob(p))
   expect_no_error(ggplot2::ggplotGrob(tidyplots::adjust_colors(p, c("grey50", "black"))))
 
-  numeric_color <- plot_cells(s, CD4, color = n_events)
+  numeric_color <- plot_events(s, CD4, color = n_events)
   expect_true(is.factor(numeric_color$data$n_events))
 
-  expect_error(plot_cells(s, CD4, CD8, color = condition), "style = \"contour\"")
-  expect_error(plot_cells(s, CD4, color = nope), "Can't find column")
+  expect_error(plot_events(s, CD4, CD8, color = condition), "style = \"contour\"")
+  expect_error(plot_events(s, CD4, color = nope), "Can't find column")
 })
 
 test_that("several populations are stacked with a population column", {
   s <- cluster_samples()
   g <- cluster_workspace()
-  p <- plot_cells(s, CD8, workspace = g, population = c("CD4 T", "CD8 T"), color = population)
+  p <- plot_events(s, CD8, workspace = g, population = c("CD4 T", "CD8 T"), color = population)
   expect_equal(levels(p$data$population), c("CD4 T", "CD8 T"))
   expect_equal(as.vector(table(p$data$population)), c(600, 400))
   # Weights are per sample and population: each sums to 1.
   sums <- tapply(p$data$.weight, list(p$data$sample, p$data$population), sum)
   expect_equal(as.vector(sums), rep(1, 4))
   # Gates follow one parent, so none with several populations.
-  two_d <- plot_cells(s, CD4, CD8, workspace = g, population = c("CD4 T", "CD8 T"))
+  two_d <- plot_events(s, CD4, CD8, workspace = g, population = c("CD4 T", "CD8 T"))
   expect_equal(length(two_d$layers), 1)
-  expect_error(plot_cells(s, CD4, workspace = g, population = c("CD4 T", "CD4 T")), "different populations")
-  expect_error(plot_cells(s, CD4, population = "CD4 T"), "No workspace")
+  expect_error(plot_events(s, CD4, workspace = g, population = c("CD4 T", "CD4 T")), "different populations")
+  expect_error(plot_events(s, CD4, population = "CD4 T"), "No workspace")
 })
 
 test_that("gate labels follow the font size of theme_cyto()", {
   s <- cluster_samples()
-  p <- plot_cells(s, CD4, CD8, workspace = cluster_workspace(), population = "Cells")
+  p <- plot_events(s, CD4, CD8, workspace = cluster_workspace(), population = "Cells")
   size <- function(p) label_data(p)$size[1]
   expect_equal(size(p), 7 / ggplot2::.pt)
   expect_equal(size(theme_cyto(p, fontsize = 11)), 11 / ggplot2::.pt)
@@ -212,7 +212,7 @@ test_that("plots use the workspace's channel settings before gate transforms", {
                                x_transform = transform_logicle(w = 1.2))) |>
     add_population("P", "P") |>
     adjust_channel(CD4, transform = transform_logicle(w = 0.3), decades = c(2, 4))
-  p <- plot_cells(s[1, ], CD4, CD8, workspace = g)
+  p <- plot_events(s[1, ], CD4, CD8, workspace = g)
   expect_equal(built(p)$layout$panel_scales_x[[1]]$get_transformation()$params$w, 0.3)
   expect_equal(p$tidyplot$limits_x, c(-100, 1e4))
   # The gate still counts events in its own space.

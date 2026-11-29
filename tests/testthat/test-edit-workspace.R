@@ -27,7 +27,7 @@ test_that("draft_gate builds gates only when the drawing is complete", {
   expect_equal(i$vertices$x, c(1, 2))
 })
 
-test_that("commit_gate adds gates with a cell type, edits and deletes", {
+test_that("commit_gate adds gates with a population, edits and deletes", {
   g <- cluster_workspace()
   new <- commit_gate(g, gate_interval(CD8, min = 500), "Cells", name = "CD8+")
   expect_true("CD8+" %in% new$gates$gate)
@@ -61,7 +61,7 @@ test_that("save dialog helpers pick sensible defaults", {
 
 test_that("gate outlines are thicker in the gadget", {
   s <- cluster_samples()
-  p <- plot_cells(s, FSC_A, SSC_A, workspace = cluster_workspace())
+  p <- plot_events(s, FSC_A, SSC_A, workspace = cluster_workspace())
   path <- function(p) Filter(function(l) inherits(l$geom, "GeomPath") && ".gx" %in% names(l$data), p$layers)[[1]]
   expect_equal(path(p)$aes_params$linewidth, 0.3)
   expect_equal(path(emphasize_gates(p))$aes_params$linewidth, 0.9)
@@ -101,7 +101,7 @@ test_that("the gadget server saves, replaces and deletes proposed gates", {
     session$setInputs(save_mode = "replace", save_replace = "CD4 box", save_scope = "sample", save_confirm = 3)
     expect_equal(get_frequencies(s, "CD4 box", workspace = state$workspace)$count, c(300L, 0L))
 
-    # Deleting removes the gate and its cell type.
+    # Deleting removes the gate and its population.
     session$setInputs(delete = 1)
     session$setInputs(delete_gate = "CD4 box", delete_confirm = 1)
     expect_false("CD4 box" %in% state$workspace$gates$gate)
@@ -232,7 +232,7 @@ test_that("the axes column changes the channel settings of the workspace", {
     state$workspace <- adjust_channel(state$workspace, CD4, decades = c(2, 4))
     session$setInputs(x_reset = 1)
     expect_equal(state$workspace$channels$w[state$workspace$channels$channel == "CD4"],
-                 estimate_logicle(get_cells(s, CD4)$CD4))
+                 estimate_logicle(get_events(s, CD4)$CD4))
     expect_equal(channel_decades(state$workspace, "CD4"), c(2, 4))
     # Scatter channels are linear and have no adjustments.
     session$setInputs(x = "FSC_A", y = "SSC_A")
@@ -313,11 +313,11 @@ test_that("a gate label's menu shows its population or deletes it", {
   app <- gadget_app(s, cluster_workspace(), max_events = 1000)
   shiny::testServer(app$server, {
     session$setInputs(parent = "Cells", x = "CD4", y = "CD8", type = "polygon", view = "", split = "sample")
-    # A gate that is a cell type step: updateSelectInput() only sends a message.
+    # A gate that is a population step: updateSelectInput() only sends a message.
     expect_no_error(session$setInputs(label_action = list(gate = "CD4-CD8+", action = "show")))
-    # A gate no cell type uses below this parent cannot be shown.
+    # A gate no population uses below this parent cannot be shown.
     session$setInputs(label_action = list(gate = "CD4+CD8+", action = "show"))
-    expect_match(state$message, "not part of a cell type")
+    expect_match(state$message, "not part of a population")
     expect_no_error(session$setInputs(label_action = list(gate = "CD4+CD8+", action = "delete")))
     session$setInputs(delete_gate = "CD4+CD8+", delete_confirm = 1)
     expect_false("CD4+CD8+" %in% state$workspace$gates$gate)

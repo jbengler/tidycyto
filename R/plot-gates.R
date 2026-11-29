@@ -1,6 +1,6 @@
 # Gates in plots ---------------------------------------------------------------------
 #
-# plot_cells() draws the gates that follow the plotted population in the
+# plot_events() draws the gates that follow the plotted population in the
 # gating tree and use the plotted channels. Outlines are drawn per sample, so
 # per-sample adjustments show in their own panel. Frequency labels are
 # computed when the plot is built, from a membership column per gate in the
@@ -8,8 +8,8 @@
 # samples into groups.
 
 # Gates to draw on a plot of `parent` (steps) with channels x and y. A gate
-# qualifies if it is the next step after `parent` in some cell type's path; on
-# the top level, gates of sets no cell type uses qualify too. Quadrant gates come as
+# qualifies if it is the next step after `parent` in some population's path; on
+# the top level, gates of sets no population uses qualify too. Quadrant gates come as
 # whole sets. Returns rows of workspace$gates plus `swapped` (drawn with x and y
 # exchanged).
 gates_for_plot <- function(workspace, parent, x, y, selection = TRUE) {
@@ -30,7 +30,7 @@ gates_for_plot <- function(workspace, parent, x, y, selection = TRUE) {
     }
   }
   if (nrow(parent) == 0) {
-    # Gates of sets that no cell type uses at all have no parent yet.
+    # Gates of sets that no population uses at all have no parent yet.
     used_sets <- workspace$gates$gate_set[workspace$gates$gate %in% pops$gate]
     next_gates <- c(next_gates, workspace$gates$gate[!workspace$gates$gate_set %in% used_sets])
   }
