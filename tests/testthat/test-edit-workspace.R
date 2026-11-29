@@ -59,15 +59,19 @@ test_that("save dialog helpers pick sensible defaults", {
   expect_equal(populations_using(g, "CD4+"), "Not CD4")
 })
 
-test_that("gate outlines are thicker in the gadget", {
+test_that("gates are orange-red on a white halo, thicker in the gadget", {
   s <- cluster_samples()
   p <- plot_events(s, FSC_A, SSC_A, workspace = cluster_workspace())
-  path <- function(p) Filter(function(l) inherits(l$geom, "GeomPath") && ".gx" %in% names(l$data), p$layers)[[1]]
-  expect_equal(path(p)$aes_params$linewidth, 0.3)
-  expect_equal(path(emphasize_gates(p))$aes_params$linewidth, 0.9)
-  # In the colour of the drawing overlay.
-  expect_equal(path(p)$aes_params$colour, "black")
-  expect_equal(path(emphasize_gates(p))$aes_params$colour, gate_colour)
+  paths <- function(p) Filter(function(l) inherits(l$geom, "GeomPath") && ".gx" %in% names(l$data), p$layers)
+  # The halo first (under the line), then the line.
+  halo <- paths(p)[[1]]$aes_params
+  line <- paths(p)[[2]]$aes_params
+  expect_equal(c(halo$colour, line$colour), c("white", gate_colour))
+  expect_equal(c(halo$linewidth, line$linewidth), c(0.9, 0.3))
+  e <- paths(emphasize_gates(p))
+  expect_equal(c(e[[1]]$aes_params$linewidth, e[[2]]$aes_params$linewidth), c(2.7, 0.9))
+  # The plot passed in is unchanged.
+  expect_equal(paths(p)[[2]]$aes_params$linewidth, 0.3)
 })
 
 # A gate as the browser proposes it: points in display units of the plot.
@@ -194,10 +198,12 @@ test_that("the gadget works from scratch, without any gates", {
     # Plots render without gates.
     expect_s3_class(main_plot(), "tidyplot")
     expect_no_error(output$main)
-    # Sample panels are off by default and only drawn on request.
+    # The sample matrix is only drawn when chosen as the sample.
     expect_error(output$panels, class = "shiny.silent.error")
-    session$setInputs(show_panels = TRUE)
+    session$setInputs(view = matrix_view)
     expect_no_error(output$panels)
+    expect_null(view_sample())
+    session$setInputs(view = "")
     # Saving with nothing drawn only gives a message.
     session$setInputs(proposal = propose("rectangle", numeric(), numeric()))
     expect_equal(state$message, "Draw the gate first.")
@@ -222,7 +228,7 @@ test_that("the axes column changes the channel settings of the workspace", {
   app <- gadget_app(s, new_workspace(s), max_events = 1000)
   shiny::testServer(app$server, {
     session$setInputs(parent = "", x = "CD4", y = "CD8", type = "polygon", view = "", split = "sample")
-    expect_match(as.character(output$x_axis$html), "Biexponential")
+    expect_match(as.character(output$x_axis$html), "Width parameter")
     # The w slider applies once it has been still for a moment.
     session$setInputs(x_w = 1.2)
     session$elapse(600)
@@ -236,7 +242,7 @@ test_that("the axes column changes the channel settings of the workspace", {
     expect_equal(channel_decades(state$workspace, "CD4"), c(2, 4))
     # Scatter channels are linear and have no adjustments.
     session$setInputs(x = "FSC_A", y = "SSC_A")
-    expect_match(as.character(output$x_axis$html), "Linear")
+    expect_error(output$x_axis, class = "shiny.silent.error")
   })
 })
 
@@ -247,7 +253,7 @@ test_that("clicking a sample panel switches to drawing on it", {
   app <- gadget_app(s, cluster_workspace(), max_events = 1000)
   shiny::testServer(app$server, {
     session$setInputs(parent = "", x = "FSC_A", y = "SSC_A", type = "polygon",
-                      view = "", split = "sample", show_panels = TRUE)
+                      view = matrix_view, split = "sample")
     # updateSelectInput() only sends a message; check that no error occurs.
     expect_no_error(session$setInputs(panels_click = list(panelvar1 = "s2")))
   })

@@ -1,12 +1,14 @@
 #' Edit a workspace interactively
 #'
-#' Opens the workspace attached to the samples in a Shiny gadget, to draw,
-#' adjust and delete gates, define populations and set the channels' axes, and
-#' returns the samples with the edited workspace, like [utils::edit()] returns
-#' an edited copy. Gates are drawn on a pooled view of all samples (each counting equally, see
-#' [plot_events()]) or on a single sample, and every sample is shown as a small
-#' panel with its percentage, so a gate that fits the pool but not a sample is
-#' easy to spot.
+#' Opens the workspace attached to the samples in a Shiny gadget and returns
+#' the samples with the edited workspace, like [utils::edit()] returns an
+#' edited copy. Two tabs at the top each use the whole window:
+#'
+#' **Gating** draws, adjusts and deletes gates, defines populations and sets
+#' the channels' axes. Gates are drawn on a pooled view of all samples (each
+#' counting equally, see [plot_events()]) or on a single sample; the "Sample
+#' matrix" shows every sample as a small panel with its percentage, so a gate
+#' that fits the pool but not a sample is easy to spot.
 #'
 #' * Choose the parent population and the channels, then draw: click to place
 #'   the corners of a polygon, drag to draw a rectangle, click to set the
@@ -19,8 +21,18 @@
 #'   then save; for all samples, or for the sample shown only, see
 #'   [adjust_gate()]) or delete it.
 #'
-#' Drawing happens in the browser, which only proposes the points: R checks
-#' them, stores the gate and draws it, so every line and percentage shown
+#' **Compensation** shows every compensated channel against every other (see
+#' [plot_compensation()]) and the spillover matrix. Click a panel or a value
+#' to change how much a dye spills into another detector (see
+#' [adjust_spillover()]), or replace the whole matrix with a file's own or
+#' none. With `controls`, the matrix can be computed from single-stain
+#' controls (see [compute_spillover()]): each control is shown in its own
+#' detector with its positive and negative events, and its detector can be
+#' corrected before computing. Changes show at once in the grid and in the gating tab, since gates
+#' apply to compensated events.
+#'
+#' The browser only points and reports values: R checks them, stores the
+#' workspace and draws everything, so every line, value and percentage shown
 #' comes from R.
 #'
 #' **Done** returns the samples with the edited workspace attached; **Cancel**
@@ -30,6 +42,11 @@
 #' @param data A tibble of samples from [read_fcs()], with the workspace to
 #'   edit attached (see [set_workspace()]). Without one, a new workspace is
 #'   started.
+#' @param controls Optionally, single-stain controls from [read_fcs()], to
+#'   compute the spillover matrix from in the compensation tab (see
+#'   [compute_spillover()]). They are only used here; the samples' results
+#'   never include them.
+#' @param tab The tab to open: `"gating"` or `"compensation"`.
 #' @param max_events Events per sample shown while drawing. Percentages in the
 #'   gadget are computed on these; [get_frequencies()] always uses all events.
 #' @param viewer Where to show the gadget, see [shiny::runGadget()].
@@ -46,12 +63,16 @@
 #' write_workspace(samples, "workspace_v2")
 #' }
 #' @export
-edit_workspace <- function(data, max_events = 20000,
+edit_workspace <- function(data, controls = NULL, tab = c("gating", "compensation"), max_events = 20000,
                            viewer = shiny::dialogViewer("tidycyto: edit workspace", width = 1300, height = 850)) {
-  rlang::check_installed(c("shiny", "miniUI"), reason = "to edit a workspace interactively.")
+  rlang::check_installed(c("shiny", "miniUI", "tidylayouts"), reason = "to edit a workspace interactively.")
   data <- check_samples(data)
+  tab <- rlang::arg_match(tab)
+  if (!is.null(controls)) {
+    controls <- check_samples(controls)
+  }
   workspace <- attr(data, "workspace", exact = TRUE) %||% new_workspace(data)
-  app <- gadget_app(data, workspace, max_events)
+  app <- gadget_app(data, workspace, max_events, tab = tab, controls = controls)
   shiny::runGadget(app$ui, app$server, viewer = viewer, stopOnCancel = FALSE)
 }
 
@@ -396,18 +417,17 @@ populations_using <- function(workspace, gate) {
   unique(workspace$populations$population[workspace$populations$gate %in% members])
 }
 
-# Saved gates in the gadget's large plot: thicker outlines than in figures,
-# where 0.3 mm suits a 40 mm panel but disappears on a screen-filling one, and
-# in the colour of the drawing overlay.
-gate_colour <- "#D55E00"
-emphasize_gates <- function(plot, linewidth = 0.9, colour = gate_colour) {
+# Saved gates in the gadget's large plot: thicker outlines (and halos) than
+# in figures, where 0.3 mm suits a 40 mm panel but disappears on a
+# screen-filling one.
+emphasize_gates <- function(plot, linewidth = 0.9) {
   for (i in seq_along(plot$layers)) {
     layer <- plot$layers[[i]]
     if (inherits(layer$geom, "GeomPath") && is.data.frame(layer$data) && ".gx" %in% names(layer$data)) {
       # Layers are environments: change a copy, not the plot passed in.
       layer <- structure(rlang::env_clone(layer), class = class(layer))
-      layer$aes_params$linewidth <- linewidth
-      layer$aes_params$colour <- colour
+      halo <- identical(layer$aes_params$colour, gate_halo$colour)
+      layer$aes_params$linewidth <- if (halo) linewidth * gate_halo$width else linewidth
       plot$layers[[i]] <- layer
     }
   }
@@ -472,10 +492,9 @@ gadget_js <- r"---(
   }
   function enc(v) { return v === Infinity ? 'Inf' : v === -Infinity ? '-Inf' : v; }
   function fin(v) { return isFinite(v); }
-  // The gate type: the edited gate's, or the one chosen. (Shiny rebuilds the
-  // radio buttons when their choices change, without a change event, so the
-  // choice is read each time.)
-  function type() { return tc.edit !== null ? tc.type : $('input[name=type]:checked').val(); }
+  // The gate type: the edited gate's, or the one chosen. (Read each time:
+  // R changes the choices between 2D plots and histograms.)
+  function type() { return tc.edit !== null ? tc.type : $('#type').val(); }
 
   // Piecewise linear lookup (axis maps from R), extended linearly at the ends.
   function interp(xs, ys, v) {
@@ -570,6 +589,12 @@ gadget_js <- r"---(
                                    fill: 'rgba(213, 94, 0, 0.08)' }));
     }
     if (s.fill) svg.appendChild(el('polygon', { points: points(s.fill), fill: 'rgba(213, 94, 0, 0.08)', stroke: 'none' }));
+    // A white halo under every line first (as R draws saved gates, see
+    // gate_halo), then the dashed lines, so dark plot areas don't swallow them.
+    s.paths.forEach(function(ring) {
+      svg.appendChild(el('polyline', { points: points(ring), fill: 'none', stroke: 'white', 'stroke-opacity': 0.7,
+                                       'stroke-width': 4.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    });
     s.paths.forEach(function(ring) {
       svg.appendChild(el('polyline', { points: points(ring), fill: 'none', stroke: ink, 'stroke-width': 1.5,
                                        'stroke-dasharray': '5 3' }));
@@ -583,6 +608,7 @@ gadget_js <- r"---(
         if (e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
+        if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
         remember();
         drag = { set: hd.set };
       });
@@ -603,6 +629,9 @@ gadget_js <- r"---(
   $(document).on('mousedown', '#main img', function(e) {
     if (e.button !== 0) return;
     e.preventDefault();
+    // Drawing takes the keyboard back from a dropdown (gate type, channels),
+    // so Enter, Backspace and Escape act on the drawing.
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
     var m = mouse(e);
     if (!m) return;
     var u = toUnits(m.g, m.px, m.py), t = type();
@@ -653,8 +682,8 @@ gadget_js <- r"---(
   $(document).on('click', '#clear', reset);
   // Another type starts a new drawing; the edited gate's own type (set by R
   // when editing starts) keeps it.
-  $(document).on('change', 'input[name=type]', function() {
-    var v = $('input[name=type]:checked').val();
+  $(document).on('change', '#type', function() {
+    var v = $('#type').val();
     if (!(tc.edit !== null && v === tc.type)) reset();
   });
 
@@ -679,6 +708,8 @@ gadget_js <- r"---(
     }
     var actions = { Enter: propose, Backspace: undo, Escape: reset };
     if (!actions[e.key]) return;
+    // Drawing keys belong to the gating tab; Escape must still not reach miniUI.
+    if ($('#tc-tab-gating').is(':hidden')) { if (e.key === 'Escape') e.stopPropagation(); return; }
     var t = $(e.target);
     if (t.is('textarea, select, button, [contenteditable], input:not([type=radio]):not([type=checkbox])') ||
         t.closest('.selectize-control').length) return;
@@ -759,7 +790,72 @@ gadget_js <- r"---(
   });
   Shiny.addCustomMessageHandler('tc_labels', function(msg) { labels = msg.labels || []; drawLabels(); });
 
-  function redraw() { render(); drawLabels(); }
+  // Tabs: shown and hidden in the browser; R hears of it through input$tab.
+  // Plots of a tab that becomes visible are drawn then (Shiny suspends hidden
+  // outputs), and the gating overlay is laid out again.
+  function showTab(name) {
+    $('.tc-tab').removeClass('active');
+    $('.tc-tab[data-tab=' + name + ']').addClass('active');
+    $('.tc-tab-body').hide();
+    $('#tc-tab-' + name).show().trigger('shown');
+    Shiny.setInputValue('tab', name);
+    setTimeout(function() { $(window).trigger('resize'); }, 50);
+  }
+  $(document).on('click', '.tc-tab', function() { showTab($(this).data('tab')); });
+  $(document).on('shiny:connected', function() {
+    Shiny.setInputValue('tab', $('.tc-tab.active').data('tab') || 'gating');
+  });
+
+  // Compensation: a click on a cell of the N x N grid or of the spillover
+  // table chooses a pair of detectors. The grid image is exactly the layout,
+  // a square of n x n panels: column = the dye's detector (x), row = the
+  // detector it spills into (y). R checks the pair.
+  var grid = { n: 0, detectors: [] };
+  Shiny.addCustomMessageHandler('tc_comp_grid', function(msg) { grid = msg; markPair(); });
+  var pair = null;
+  function markPair() {
+    var img = $('#comp_grid img');
+    $('#comp_grid .tc-pair').remove();
+    if (!pair || !grid.n || !img.length) return;
+    var i = grid.detectors.indexOf(pair.to), j = grid.detectors.indexOf(pair.from);
+    if (i < 0 || j < 0) return;
+    var box = $('#comp_grid').css('position', 'relative')[0].getBoundingClientRect();
+    var r = img[0].getBoundingClientRect(), w = r.width / grid.n, h = r.height / grid.n;
+    $('#comp_grid').append($('<div class="tc-pair"></div>').css({
+      left: (r.left - box.left + j * w) + 'px', top: (r.top - box.top + i * h) + 'px',
+      width: w + 'px', height: h + 'px' }));
+  }
+  Shiny.addCustomMessageHandler('tc_comp_pair', function(msg) { pair = msg.from ? msg : null; markPair(); });
+  $(document).on('click', '#comp_grid img', function(e) {
+    if (!grid.n) return;
+    var r = this.getBoundingClientRect();
+    var j = Math.floor((e.clientX - r.left) / r.width * grid.n);
+    var i = Math.floor((e.clientY - r.top) / r.height * grid.n);
+    if (i === j || i < 0 || j < 0 || i >= grid.n || j >= grid.n) return;
+    Shiny.setInputValue('comp_pair', { from: grid.detectors[j], to: grid.detectors[i] }, { priority: 'event' });
+  });
+  $(document).on('click', '.tc-spill td[data-from]', function() {
+    Shiny.setInputValue('comp_pair', { from: $(this).data('from'), to: $(this).data('to') }, { priority: 'event' });
+  });
+  $(document).on('shiny:value', function(e) {
+    if (e.name === 'comp_grid') setTimeout(function() { $('#comp_grid img').one('load', markPair); markPair(); }, 0);
+  });
+
+  // Axis cogs: open the adjustment below the channel; ghosted for axes
+  // without one (linear, or no y channel).
+  $(document).on('click', '.tc-cog', function() {
+    if (this.disabled) return;
+    $('#' + $(this).data('panel')).toggle();
+    $(this).toggleClass('active');
+  });
+  Shiny.addCustomMessageHandler('tc_adjustable', function(msg) {
+    var b = $('#' + msg.axis + '_adjust_btn');
+    b.prop('disabled', !msg.adjustable)
+     .attr('title', msg.adjustable ? 'Adjust the axis' : 'Nothing to adjust on this axis');
+    if (!msg.adjustable) { $('#' + msg.axis + '_adjuster').hide(); b.removeClass('active'); }
+  });
+
+  function redraw() { render(); drawLabels(); markPair(); }
   $(document).on('shiny:value', function(e) {
     if (e.name === 'main') { cm = e.value.coordmap; setTimeout(redraw, 50); }
   });
@@ -779,14 +875,67 @@ gadget_css <- "
   .tc-menu-item { padding: 5px 10px; cursor: pointer; }
   .tc-menu-item:hover { background: #e8f0fb; }
   #main img { cursor: crosshair; }
+  .tc-tab-body { height: 100%; }
+  .selectize-dropdown .selectize-dropdown-emptyoptionlabel { text-align: left; }
+  .tc-inline { display: flex; align-items: flex-start; gap: 4px; }
+  .tc-inline > label { margin: 0; width: 14px; line-height: 34px; font-weight: bold; flex: none; }
+  .tc-inline .form-group, .tc-inline .shiny-input-container { margin-bottom: 8px; }
+  .tc-tool { height: 34px; width: 34px; padding: 0; flex: none; }
+  .tc-tool.active { background: #e6e6e6; box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.15); }
+  .tc-tool[disabled] { opacity: 0.35; }
+  .tc-adjust { margin: -2px 0 8px 18px; }
+  .gadget-title h1 { pointer-events: none; }
+  .tc-tabs { display: inline-flex; pointer-events: auto; border: 1px solid #ccc; border-radius: 4px;
+    overflow: hidden; vertical-align: middle; margin-top: 6px; }
+  .tc-tab { border: 0; background: white; padding: 2px 14px; font-size: 13px; line-height: 20px; color: #333; }
+  .tc-tab + .tc-tab { border-left: 1px solid #ccc; }
+  .tc-tab.active { background: #337ab7; color: white; }
+  #comp_grid img { cursor: pointer; max-width: 100%; max-height: 100%; width: auto; height: auto; }
+  #ctrl_grid img { max-width: 100%; max-height: 100%; width: auto; height: auto; }
+  .tc-pair { position: absolute; pointer-events: none; box-shadow: inset 0 0 0 2px #D55E00; }
+  .tc-spill { font-size: 11px; border-collapse: collapse; }
+  .tc-spill th, .tc-spill td { padding: 2px 4px; text-align: right; border: 1px solid #eee; white-space: nowrap; }
+  .tc-spill th { background: #f7f7f7; font-weight: normal; }
+  .tc-spill td[data-from] { cursor: pointer; }
+  .tc-spill td[data-from]:hover { background: #e8f0fb; }
+  .tc-spill td.selected { box-shadow: inset 0 0 0 2px #D55E00; }
+  .tc-spill td.diag { color: #bbb; }
 "
 
-# A section that is collapsed until its summary line is clicked.
-collapsible <- function(title, ...) {
-  shiny::tags$details(
-    style = "margin-top: 10px;",
-    shiny::tags$summary(title, style = "cursor: pointer; font-weight: bold;"),
-    shiny::div(style = "padding-top: 6px;", ...)
+# Gate types that fit a plot: 2D gates, or intervals on histograms.
+gate_type_choices <- function(histogram) {
+  if (histogram) c("Interval" = "interval") else c("Polygon" = "polygon", "Rectangle" = "rectangle", "Quadrant" = "quadrant")
+}
+
+# The value of the Sample dropdown that shows every sample as a panel.
+matrix_view <- "_matrix_"
+
+# A select with its label in front and an optional button behind it, on one
+# line, the button as tall as the select.
+inline_select <- function(id, label, select, button = NULL) {
+  shiny::div(
+    class = "tc-inline",
+    if (!is.null(label)) shiny::tags$label(`for` = id, label),
+    shiny::div(style = "flex: 1; min-width: 0;", select),
+    button
+  )
+}
+
+# The cog behind a channel: opens the axis adjustment below it. R enables it
+# only for axes that have one (message "tc_adjustable"); for linear axes it
+# stays ghosted.
+axis_button <- function(axis) {
+  shiny::tags$button(
+    type = "button", id = paste0(axis, "_adjust_btn"), class = "btn btn-default tc-tool tc-cog",
+    `data-panel` = paste0(axis, "_adjuster"), title = "Adjust the axis", disabled = NA,
+    shiny::icon("gear")
+  )
+}
+
+axis_adjuster <- function(axis) {
+  shiny::div(
+    id = paste0(axis, "_adjuster"), class = "tc-adjust", style = "display: none;",
+    shiny::uiOutput(paste0(axis, "_axis"))
   )
 }
 
@@ -799,7 +948,7 @@ select_with_empty <- function(id, label, choices, selected = NULL) {
                         options = list(allowEmptyOption = TRUE, placeholder = empty_label))
 }
 
-gadget_app <- function(data, workspace, max_events) {
+gadget_app <- function(data, workspace, max_events, tab = "gating", controls = NULL) {
   channels <- vctrs::vec_data(data$events)[[1]]$channels$name
   samples <- sample_names(data)
   meta_columns <- setdiff(names(data), c("events", "filepath"))
@@ -830,62 +979,75 @@ gadget_app <- function(data, workspace, max_events) {
          details[open] > summary::before { content: '\\25BE\\00a0'; }"
       ))
     ),
-    miniUI::gadgetTitleBar("Edit workspace"),
+    # Two tabs in the title bar, each with the whole window: switched in the
+    # browser (gadget_js), which also tells R through input$tab.
+    miniUI::gadgetTitleBar(shiny::div(
+      class = "tc-tabs",
+      shiny::tags$button(type = "button", class = paste("tc-tab", if (tab == "gating") "active"),
+                         `data-tab` = "gating", "Gating"),
+      shiny::tags$button(type = "button", class = paste("tc-tab", if (tab == "compensation") "active"),
+                         `data-tab` = "compensation", "Compensation")
+    )),
     miniUI::miniContentPanel(
+      shiny::div(
+      id = "tc-tab-gating", class = "tc-tab-body",
+      style = if (tab == "gating") "" else "display: none;",
       shiny::fillRow(
         flex = c(1, 3, 1),
         # Left: what to look at (population and channels)
         shiny::div(
           style = "padding-right: 14px; overflow-y: auto; height: 100%; font-size: 90%;",
-          heading("Show"),
-          shiny::div(
-            style = "display: flex; align-items: flex-end; gap: 4px;",
-            shiny::div(style = "flex: 1; min-width: 0;",
-                       select_with_empty("parent", "Population", choices = parent_choices(workspace))),
-            shiny::actionButton("parent_up", "\u2191", class = "btn-sm",
-                                style = "margin-bottom: 8px; flex: none;", title = "Go up one level")
+          heading("Population"),
+          inline_select(
+            "parent", NULL, select_with_empty("parent", NULL, choices = parent_choices(workspace)),
+            shiny::actionButton("parent_up", "\u2191", class = "tc-tool", title = "Go up one level")
           ),
-          shiny::selectInput("x", "x", choices = channels, selected = default_x),
-          select_with_empty("y", "y", choices = c("(histogram)" = "", channels), selected = default_y),
-          # Adjustments, needed less often: collapsed until opened.
-          collapsible(
-            "Adjust axes",
-            shiny::uiOutput("x_axis"),
-            shiny::conditionalPanel("input.y != ''", shiny::hr(), shiny::uiOutput("y_axis"))
-          ),
-          collapsible("Compensation", shiny::helpText("Coming later."))
+          shiny::hr(),
+          # Channels, each with a cog for its axis adjustment (biexponential
+          # axes only), which opens below it.
+          inline_select("x", "x", shiny::selectInput("x", NULL, choices = channels, selected = default_x),
+                        axis_button("x")),
+          axis_adjuster("x"),
+          inline_select("y", "y", select_with_empty("y", NULL, choices = c("(histogram)" = "", channels),
+                                                    selected = default_y),
+                        axis_button("y")),
+          axis_adjuster("y"),
+          shiny::hr(),
+          # How the population is displayed.
+          shiny::selectInput("style", "Display", choices = event_styles)
         ),
         # Middle: plot or sample grid
         shiny::div(
           style = "padding: 0 8px; overflow-y: auto; height: 100%;",
           shiny::fluidRow(
-            shiny::column(4, select_with_empty("view", "Draw on", choices = c("All samples, pooled" = "", samples))),
-            shiny::column(3, shiny::selectInput("style", "Display", choices = event_styles)),
-            shiny::column(2, shiny::checkboxInput("show_panels", "Every sample", value = FALSE),
-                          style = "margin-top: 25px;"),
-            shiny::column(3, shiny::conditionalPanel(
-              "input.show_panels",
-              shiny::selectInput("split", "Panels by", choices = c("sample", setdiff(split_choices, "sample")))
+            shiny::column(4, select_with_empty(
+              "view", "Sample",
+              choices = c("All samples, pooled" = "", stats::setNames(matrix_view, "Sample matrix"), samples)
+            )),
+            shiny::column(4, shiny::conditionalPanel(
+              sprintf("input.view === '%s'", matrix_view),
+              shiny::selectInput("split", "Split by", choices = c("sample", setdiff(split_choices, "sample")))
             ))
           ),
           shiny::conditionalPanel(
-            "!input.show_panels",
+            sprintf("input.view !== '%s'", matrix_view),
             # Drawing happens in the browser (gadget_js), so the plot itself
             # takes no clicks. Fill the window below the top bar; the panel
             # itself is square.
             shiny::plotOutput("main", height = "calc(100vh - 150px)")
           ),
           shiny::conditionalPanel(
-            "input.show_panels",
-            shiny::helpText("Click a sample to draw on it."),
+            sprintf("input.view === '%s'", matrix_view),
+            # Clicking a panel selects its sample: only when split by sample.
+            shiny::conditionalPanel("input.split === 'sample'", shiny::helpText("Click to select a sample")),
             shiny::plotOutput("panels", height = "calc(100vh - 170px)", click = "panels_click")
           )
         ),
         # Right: what to do with it (workspace)
         shiny::div(
           style = "padding-left: 14px; overflow-y: auto; height: 100%; font-size: 90%;",
-          heading("Gating"),
-          shiny::radioButtons("type", "Type", choices = c("polygon", "rectangle", "quadrant"), inline = TRUE),
+          heading("Gate"),
+          shiny::selectInput("type", NULL, choices = gate_type_choices(histogram = FALSE)),
           # Undo, Clear and Save are handled in the browser (gadget_js).
           shiny::fluidRow(
             shiny::column(6, browser_button("undo", "Undo", "btn-default btn-sm", "padding: 4px 2px;")),
@@ -896,6 +1058,12 @@ gadget_app <- function(data, workspace, max_events) {
           shiny::br(), shiny::br(),
           shiny::actionButton("delete", "Delete gate\u2026", width = "100%")
         )
+      )
+      ),
+      shiny::div(
+        id = "tc-tab-compensation", class = "tc-tab-body",
+        style = if (tab == "compensation") "" else "display: none;",
+        compensation_ui(samples, if (is.null(controls)) NULL else sample_names(controls))
       )
     )
   )
@@ -918,11 +1086,17 @@ gadget_app <- function(data, workspace, max_events) {
       shiny::showNotification(text, type = match.arg(type), duration = 4)
     }
 
+    compensation_server(input, output, session, state, data, samples, notify, max_events, controls = controls)
+
     # The sample shown, or NULL when all samples are pooled.
-    view_sample <- shiny::reactive(if (identical(input$view, "")) NULL else input$view)
+    # The sample shown, or NULL when all samples are pooled (or shown as the
+    # sample matrix).
+    view_sample <- shiny::reactive({
+      if (is.null(input$view) || input$view %in% c("", matrix_view)) NULL else input$view
+    })
 
     view_data <- shiny::reactive({
-      if (identical(input$view, "")) data else data[samples == input$view, ]
+      if (is.null(view_sample())) data else data[samples == view_sample(), ]
     })
 
     events_plot <- function(d, ...) {
@@ -983,8 +1157,8 @@ gadget_app <- function(data, workspace, max_events) {
 
     # Gate types depend on the plot.
     shiny::observeEvent(histogram(), {
-      choices <- if (histogram()) "interval" else c("polygon", "rectangle", "quadrant")
-      shiny::updateRadioButtons(session, "type", choices = choices, selected = choices[1], inline = TRUE)
+      choices <- gate_type_choices(histogram())
+      shiny::updateSelectInput(session, "type", choices = choices, selected = choices[1])
     })
 
     # Gates on this plot: those that can be replaced, edited or deleted.
@@ -996,7 +1170,7 @@ gadget_app <- function(data, workspace, max_events) {
     })
 
     output$panels <- shiny::renderPlot({
-      shiny::req(isTRUE(input$show_panels))
+      shiny::req(identical(input$view, matrix_view))
       p <- events_plot(data, gate_names = FALSE)
       # A roughly square grid makes the panels as large as possible.
       n_panels <- length(unique(data[[input$split]]))
@@ -1009,7 +1183,6 @@ gadget_app <- function(data, workspace, max_events) {
       value <- input$panels_click$panelvar1
       if (identical(input$split, "sample") && !is.null(value) && value %in% samples) {
         shiny::updateSelectInput(session, "view", selected = value)
-        shiny::updateCheckboxInput(session, "show_panels", value = FALSE)
       }
     })
 
@@ -1156,7 +1329,7 @@ gadget_app <- function(data, workspace, max_events) {
         }
         info <- edit_start(state$workspace, set, view_sample(), transforms(), ranges())
         state$editing <- info
-        shiny::updateRadioButtons(session, "type", selected = info$type)
+        shiny::updateSelectInput(session, "type", selected = info$type)
         session$sendCustomMessage("tc_draw", list(
           action = "edit", gate = info$gate, type = info$type,
           x = encode_inf(info$x), y = if (is.null(info$y)) list() else encode_inf(info$y),
@@ -1212,29 +1385,30 @@ gadget_app <- function(data, workspace, max_events) {
         channel_settings(state$workspace, ch)
       })
 
-      # Rendered even while "Adjust axes" is collapsed, so it opens ready.
+      # Only biexponential axes have something to adjust: the width of the
+      # linear region. The expander shows for them alone; its content is
+      # rendered even while collapsed, so it opens ready.
+      shiny::observe({
+        ch <- channel()
+        adjustable <- !is.null(ch) && !identical(ch, "") &&
+          identical(channel_settings(state$workspace, ch)$type, "logicle")
+        session$sendCustomMessage("tc_adjustable", list(axis = axis, adjustable = adjustable))
+      })
       shiny::observe(shiny::outputOptions(output, paste0(axis, "_axis"), suspendWhenHidden = FALSE))
       output[[paste0(axis, "_axis")]] <- shiny::renderUI({
         s <- settings()
-        title <- shiny::tags$b(paste0(axis, " axis: ", channel()))
-        switch(s$type,
-          linear = shiny::tagList(title, shiny::helpText("Linear (scatter and time channels).")),
-          arcsinh = shiny::tagList(title, shiny::helpText(sprintf("arcsinh, cofactor %s (set with adjust_channel()).", s$par))),
-          shiny::tagList(
-            title, shiny::helpText("Biexponential."),
-            shiny::div(
-              style = "display: flex; align-items: flex-end; gap: 6px;",
-              # min-width: 0 lets the slider shrink, so the button keeps its place.
-              shiny::div(
-                style = "flex: 1; min-width: 0;",
-                shiny::sliderInput(ctrl("w"), "w (width of the linear region)", min = 0, max = 2.2,
-                                   value = round(s$par, 2), step = 0.05, ticks = FALSE)
-              ),
-              shiny::actionButton(ctrl("reset"), "\u21BA", class = "btn-sm",
-                                  style = "padding: 2px 8px; margin-bottom: 18px; flex: none;",
-                                  title = "Reset w to the estimate from the data")
-            )
-          )
+        shiny::req(identical(s$type, "logicle"))
+        shiny::div(
+          style = "display: flex; align-items: flex-end; gap: 6px;",
+          # min-width: 0 lets the slider shrink, so the button keeps its place.
+          shiny::div(
+            style = "flex: 1; min-width: 0;",
+            shiny::sliderInput(ctrl("w"), "Width parameter", min = 0, max = 2.2,
+                               value = round(s$par, 2), step = 0.05, ticks = FALSE)
+          ),
+          shiny::actionButton(ctrl("reset"), "\u21BA", class = "btn-sm",
+                              style = "padding: 2px 8px; margin-bottom: 18px; flex: none;",
+                              title = "Reset to the estimate from the data")
         )
       })
 
@@ -1273,7 +1447,7 @@ gadget_app <- function(data, workspace, max_events) {
 
       shiny::observeEvent(input[[ctrl("reset")]], ignoreInit = TRUE, {
         s <- settings()
-        apply_settings(transform = function() default_channel_transform("logicle", s$t, data, channel(), max_events))
+        apply_settings(transform = function() default_channel_transform("logicle", s$t, compensate(data, state$workspace), channel(), max_events))
       })
     })
 

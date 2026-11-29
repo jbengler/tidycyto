@@ -50,7 +50,9 @@ panel would not match the colours. Adjust colours with \code{adjust_colors()}.}
 
 \item{gates}{Which gates to draw: \code{TRUE} draws every gate that follows
 \code{population} in the gating tree and uses the plotted channels; \code{FALSE}
-draws none; gate names draw only these.}
+draws none; gate names draw only these. Gates are orange-red lines on a
+semi-transparent white halo, so they stand out on dark and light parts
+of the plot alike.}
 
 \item{labels}{Whether to label gates with the percentage of the plotted
 events inside them (percent of parent). Labels follow the panels: after

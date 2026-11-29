@@ -39,7 +39,7 @@ test_that("channels are addressed by marker, detector or clean name", {
   expect_error(get_events(s, CD99), "Can't find channel")
 })
 
-test_that("compensation uses the file matrix and can be changed", {
+test_that("the file's spillover matrix is read and used without a workspace", {
   m <- test_matrix()
   spill <- diag(2)
   spill[1, 2] <- 0.2
@@ -49,15 +49,15 @@ test_that("compensation uses the file matrix and can be changed", {
   path <- withr_local_file()
   write_test_fcs(path, raw, spill = spill)
   s <- read_fcs(path)
-  expect_equal(get_spillover(s), spill)
+  expect_equal(get_file_spillover(s), spill)
+  # No workspace: the file's matrix.
   expect_equal(get_events(s, FL2_A)$FL2_A, m[, 4], tolerance = 1e-4)
-  off <- adjust_compensation(s, FALSE)
+  expect_equal(get_channels(s)$compensated, c(FALSE, FALSE, TRUE, TRUE, FALSE))
+  # A workspace decides: here, no compensation.
+  off <- set_workspace(s, new_workspace(s, spillover = "none"))
   expect_null(get_spillover(off))
   expect_equal(get_events(off, FL2_A)$FL2_A, raw[, 4], tolerance = 1e-4)
-  expect_equal(get_spillover(adjust_compensation(off, "file")), spill)
-  bad <- spill
-  dimnames(bad) <- list(c("X", "Y"), c("X", "Y"))
-  expect_error(adjust_compensation(s, bad), "doesn't have")
+  expect_false(any(get_channels(off)$compensated))
 })
 
 test_that("keywords become columns and directories are expanded", {

@@ -38,9 +38,11 @@ example by parsing \code{sample} with \code{tidyr::separate_wider_delim()} or jo
 a sample sheet with \code{dplyr::left_join()}. Use \code{\link[=get_channels]{get_channels()}} to see the
 channels and markers of each sample.
 
-If a file contains a spillover matrix (keyword \verb{$SPILLOVER}, \code{SPILL} or
-\code{SPILLOVER}), events are compensated with it. Use \code{\link[=adjust_compensation]{adjust_compensation()}} to
-use a different matrix or to turn compensation off.
+A spillover matrix stored in a file (keyword \verb{$SPILLOVER}, \code{SPILL} or
+\code{SPILLOVER}) is read with it. Compensation is part of the workspace: a new
+workspace copies the files' matrix, and every sample is compensated with
+the workspace's matrix (see \code{\link[=adjust_compensation]{adjust_compensation()}}). Without a workspace,
+each file's own matrix is used.
 
 FCS 3.0, 3.1 and 3.2 files in list mode are supported, with float, double
 or integer data. Spectral data must be unmixed before export.

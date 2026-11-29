@@ -28,7 +28,8 @@ A tibble.
 \description{
 Reads the events of all samples into one wide tibble with one row per
 event: the sample metadata columns, followed by one column per requested
-channel. Values are compensated and on the linear scale.
+channel. Values are compensated (see \code{\link[=adjust_compensation]{adjust_compensation()}}) and on the
+linear scale.
 }
 \examples{
 \dontrun{

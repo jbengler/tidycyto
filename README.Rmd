@@ -45,9 +45,11 @@ tidycyto is experimental: functions and arguments may still change.
 
 ### What works today, and what is next
 
-tidycyto reads FCS files, compensates them, draws FACS plots, and gates
-populations, with gates drawn interactively or written in code, returning
-frequencies and MFIs as long tibbles ready for tidyplots.
+tidycyto reads FCS files, compensates them (from the files' matrix or from
+single-stain controls), draws FACS plots, and gates populations, with gates
+drawn interactively or written in code, returning frequencies and MFIs as
+long tibbles ready for tidyplots. Everything decided by hand is kept in a
+workspace, saved as plain CSV tables.
 
 ## Getting started
 
@@ -240,10 +242,10 @@ save_plot(p2, "cd4_foxp3.pdf")
 
 ### Gates and populations
 
-A workspace holds what is decided by hand in an analysis: the channel
-settings, the gates and the populations. It contains no event data, so the
-same workspace can be applied to any set of samples, and alternative
-workspaces can be kept side by side and swapped.
+A workspace holds what is decided by hand in an analysis: the compensation,
+the channel settings, the gates and the populations. It contains no event
+data, so the same workspace can be applied to any set of samples, and
+alternative workspaces can be kept side by side and swapped.
 
 Gates are geometry: a polygon, rectangle, interval or quadrant on one or two
 channels, in linear data units. Populations are paths through gates, read from
@@ -277,16 +279,18 @@ plot_gating_scheme(samples, height = 20, width = 20, rows = sample)
 ```
 
 The fixed channel transforms make every plot of a channel use the same axis.
-A workspace is a list of four plain tibbles (`gates`, `vertices`, `populations`,
-`channels`). `adjust_gate(sample = )` nudges a gate for single samples.
+A workspace is a list of five plain tibbles (`gates`, `vertices`,
+`populations`, `channels`, `spillover`). `adjust_gate(sample = )` nudges a
+gate for single samples.
 
 ### Saving workspaces
 
 A workspace lives in R until you save it. `write_workspace()` writes it as a
-folder of four CSV files, one per table: readable, diffable in git, and
+folder of five CSV files, one per table: readable, diffable in git, and
 editable in a spreadsheet, with numbers at full precision. The saved
-workspace is the record of the analysis; keep versions as separate folders
-or under git, and attach one with `set_workspace()`:
+workspace is the record of the analysis; `?workspace_format` specifies
+every file and column. Keep versions as separate folders or under git, and
+attach one with `set_workspace()`:
 
 ``` r
 write_workspace(samples, "workspace_v1")
@@ -325,21 +329,22 @@ Positron), open it in the viewer pane or the browser instead:
 `edit_workspace(samples, viewer = shiny::paneViewer())` or
 `viewer = shiny::browserViewer()`.
 
-The gadget has three columns:
+Two tabs at the top, **Gating** and **Compensation**, each use the whole
+window; `edit_workspace(samples, tab = "compensation")` opens on the second.
+The gating tab has three columns:
 
-- **Show** (left): the population and the x and y channels to plot (↑ goes
-  up one level). Under
-  **Adjust axes** (collapsed until opened), biexponential channels have a
-  slider for `w`, the width of the linear region around zero (↺ resets it
-  to the estimate from the data). Scatter and time channels are linear, all
-  others biexponential. These are settings of the workspace, shared by all
-  plots, see below.
-- **View** (middle): **Draw on** pools all samples, each counting equally, or
-  shows one. **Display** switches between the plot styles. **Every sample**
-  replaces the plot with a grid of all samples and their percentages, so a
-  gate that fits the pool but not a sample stands out; click a sample to draw
-  on it.
-- **Gating** (right): choose the gate type, then draw: click the corners of
+- **Population** (left): the population shown (↑ goes up one level), and
+  the x and y channels. The cog next to a biexponential channel opens a
+  slider for its width parameter `w`, the width of the linear region around
+  zero (↺ resets it to the estimate from the data); scatter and time
+  channels are linear, so their cog is greyed out. These are settings of the workspace,
+  shared by all plots, see below. **Display** switches between the plot
+  styles.
+- **Middle**: **Sample** pools all samples, each counting equally, shows
+  one, or shows the **Sample matrix**: a grid of all samples and their
+  percentages, so a gate that fits the pool but not a sample stands out;
+  click a sample to draw on it.
+- **Gate** (right): choose the gate type, then draw: click the corners of
   a polygon, drag a rectangle, click the centre of a quadrant, or drag an
   interval on a histogram. Drag a corner (or the centre, or an end) to
   adjust it. **Save gate…** (or Enter) opens a dialog: a new gate with its
@@ -370,8 +375,8 @@ save it with `write_workspace()`, or the edits are lost.
 Every channel has one transform and one axis range for the whole
 experiment, stored in the workspace, so a channel looks the same in every plot
 and the settings are saved with the workspace. Change `w` in the gadget's
-**Axes** column, or both `w` and the range in decades with
-`adjust_channel()`:
+gating tab (the cog next to the channel), or both `w` and the range
+in decades with `adjust_channel()`:
 
 ``` r
 samples <- samples |>
@@ -523,16 +528,47 @@ events |>
 
 ## Compensation
 
-If an FCS file contains a spillover matrix, events are compensated with it.
-`get_spillover()` shows the matrix in use, and `adjust_compensation()`
-replaces it with your own matrix, restores the one from the file (`"file"`),
-or turns compensation off (`FALSE`).
+Compensation is part of the workspace: it holds one spillover matrix, and
+every sample is compensated with it wherever events are read. A new workspace
+copies the matrix stored in the FCS files (`$SPILLOVER`), and stops if the
+files hold different ones. The matrix is kept by detector (`FITC-A`, not
+`CD4`), like in the FCS files, and saved as `spillover.csv` with the
+workspace.
 
 ``` r
-get_spillover(samples, sample = 1)
-samples |> adjust_compensation(my_spillover_matrix)
-samples |> adjust_compensation(FALSE)
+get_spillover(samples)                              # the workspace's matrix
+samples <- samples |> adjust_spillover(CD4, CD8, 0.12)  # one value
+samples <- samples |> adjust_compensation("donor_3")    # that file's matrix
+samples <- samples |> adjust_compensation("none")       # no compensation
 ```
+
+A matrix can also be computed from single-stain controls, read like any
+other files. Each control's detector is found from its name ("FITC Stained
+Control") or its brightest channel, its positive and negative events from
+its own staining or an unstained control:
+
+``` r
+controls <- read_fcs("controls")
+samples <- samples |> adjust_compensation(compute_spillover(controls))
+```
+
+Gates apply to compensated events, so changing the compensation changes
+which events fall into existing gates. `plot_compensation()` plots every
+compensated channel against every other, the usual way to judge a
+compensation, and documents it in a supplement:
+
+```{r compensation, fig.width = 4.9, fig.height = 4.7}
+plot_compensation(samples, channels = c("CD4", "Foxp3", "CD25"), size = 25)
+```
+
+The **Compensation** tab of `edit_workspace()` shows the same grid next to
+the matrix: click a panel or a value to change how much one dye spills into
+another detector, or replace the whole matrix with a file's own or none.
+Changes show at once in the grid and in the gating tab. With
+`edit_workspace(samples, controls = controls)` the tab also computes the
+matrix from the controls: each is shown in its own detector with its
+positive and negative events, a wrong detector can be corrected, and the
+result is judged in the grid.
 
 Spectral data must be unmixed before export; tidycyto reads unmixed FCS files
 like any other.

@@ -6,6 +6,8 @@
 \usage{
 edit_workspace(
   data,
+  controls = NULL,
+  tab = c("gating", "compensation"),
   max_events = 20000,
   viewer = shiny::dialogViewer("tidycyto: edit workspace", width = 1300, height = 850)
 )
@@ -14,6 +16,13 @@ edit_workspace(
 \item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}, with the workspace to
 edit attached (see \code{\link[=set_workspace]{set_workspace()}}). Without one, a new workspace is
 started.}
+
+\item{controls}{Optionally, single-stain controls from \code{\link[=read_fcs]{read_fcs()}}, to
+compute the spillover matrix from in the compensation tab (see
+\code{\link[=compute_spillover]{compute_spillover()}}). They are only used here; the samples' results
+never include them.}
+
+\item{tab}{The tab to open: \code{"gating"} or \code{"compensation"}.}
 
 \item{max_events}{Events per sample shown while drawing. Percentages in the
 gadget are computed on these; \code{\link[=get_frequencies]{get_frequencies()}} always uses all events.}
@@ -24,15 +33,16 @@ gadget are computed on these; \code{\link[=get_frequencies]{get_frequencies()}} 
 \code{data} with the updated workspace attached.
 }
 \description{
-Opens the workspace attached to the samples in a Shiny gadget, to draw,
-adjust and delete gates, define populations and set the channels' axes, and
-returns the samples with the edited workspace, like \code{\link[utils:edit]{utils::edit()}} returns
-an edited copy. Gates are drawn on a pooled view of all samples (each counting equally, see
-\code{\link[=plot_events]{plot_events()}}) or on a single sample, and every sample is shown as a small
-panel with its percentage, so a gate that fits the pool but not a sample is
-easy to spot.
+Opens the workspace attached to the samples in a Shiny gadget and returns
+the samples with the edited workspace, like \code{\link[utils:edit]{utils::edit()}} returns an
+edited copy. Two tabs at the top each use the whole window:
 }
 \details{
+\strong{Gating} draws, adjusts and deletes gates, defines populations and sets
+the channels' axes. Gates are drawn on a pooled view of all samples (each
+counting equally, see \code{\link[=plot_events]{plot_events()}}) or on a single sample; the "Sample
+matrix" shows every sample as a small panel with its percentage, so a gate
+that fits the pool but not a sample is easy to spot.
 \itemize{
 \item Choose the parent population and the channels, then draw: click to place
 the corners of a polygon, drag to draw a rectangle, click to set the
@@ -46,8 +56,18 @@ then save; for all samples, or for the sample shown only, see
 \code{\link[=adjust_gate]{adjust_gate()}}) or delete it.
 }
 
-Drawing happens in the browser, which only proposes the points: R checks
-them, stores the gate and draws it, so every line and percentage shown
+\strong{Compensation} shows every compensated channel against every other (see
+\code{\link[=plot_compensation]{plot_compensation()}}) and the spillover matrix. Click a panel or a value
+to change how much a dye spills into another detector (see
+\code{\link[=adjust_spillover]{adjust_spillover()}}), or replace the whole matrix with a file's own or
+none. With \code{controls}, the matrix can be computed from single-stain
+controls (see \code{\link[=compute_spillover]{compute_spillover()}}): each control is shown in its own
+detector with its positive and negative events, and its detector can be
+corrected before computing. Changes show at once in the grid and in the gating tab, since gates
+apply to compensated events.
+
+The browser only points and reports values: R checks them, stores the
+workspace and draws everything, so every line, value and percentage shown
 comes from R.
 
 \strong{Done} returns the samples with the edited workspace attached; \strong{Cancel}

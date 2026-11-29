@@ -4,28 +4,35 @@
 \alias{new_workspace}
 \title{Create a workspace}
 \usage{
-new_workspace(samples = NULL, max_events = 10000)
+new_workspace(samples = NULL, max_events = 10000, spillover = NULL)
 }
 \arguments{
-\item{samples}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}. If given, channel
-transforms are set up from the data: logicle with the width of the linear
+\item{samples}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}. If given, the
+spillover matrix is taken from their FCS files, and channel transforms
+are set up from the compensated data: logicle with the width of the linear
 region estimated from the pooled events for fluorescence channels, linear
 for scatter and time. Without samples, channel transforms are added with
 defaults as gates are added.}
 
 \item{max_events}{Events per sample used to estimate the transforms.}
+
+\item{spillover}{The spillover matrix to start with. \code{NULL} takes the
+matrix stored in the samples' FCS files, and stops if the files hold
+different ones. Otherwise a sample name (that sample's file matrix), a
+matrix, or \code{"none"}; see \code{\link[=adjust_compensation]{adjust_compensation()}}.}
 }
 \value{
 A workspace.
 }
 \description{
-A workspace holds what is decided by hand in an analysis: the channel
-settings, the gates and the populations. It holds no event data: the same
-workspace is applied to any set of samples, saved with \code{\link[=write_workspace]{write_workspace()}},
-and alternative workspaces can be kept side by side and swapped.
+A workspace holds what is decided by hand in an analysis: the
+compensation, the channel settings, the gates and the populations. It holds
+no event data: the same workspace is applied to any set of samples, saved
+with \code{\link[=write_workspace]{write_workspace()}}, and alternative workspaces can be kept side by
+side and swapped. \link{workspace_format} specifies the tables.
 }
 \details{
-A workspace is a list of four tibbles, which can be inspected, filtered and
+A workspace is a list of five tibbles, which can be inspected, filtered and
 joined with dplyr:
 \itemize{
 \item \code{gates}: one row per gate, with its type, channels and the axis
@@ -36,6 +43,8 @@ Rows with a \code{sample} are per-sample adjustments (see \code{\link[=adjust_ga
 \code{\link[=add_population]{add_population()}}.
 \item \code{channels}: the default transform of every channel, used for new gates
 and for plots, so axes are the same across the whole experiment.
+\item \code{spillover}: the spillover matrix all samples are compensated with, one
+row per pair of detectors (see \code{\link[=adjust_compensation]{adjust_compensation()}}).
 }
 }
 \examples{
@@ -47,5 +56,6 @@ workspace <- new_workspace(samples) |>
 }
 }
 \seealso{
-\code{\link[=add_gate]{add_gate()}}, \code{\link[=add_population]{add_population()}}, \code{\link[=write_workspace]{write_workspace()}}
+\code{\link[=add_gate]{add_gate()}}, \code{\link[=add_population]{add_population()}}, \code{\link[=adjust_compensation]{adjust_compensation()}},
+\code{\link[=write_workspace]{write_workspace()}}, \link{workspace_format}
 }

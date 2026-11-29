@@ -10,9 +10,11 @@
 #' a sample sheet with `dplyr::left_join()`. Use [get_channels()] to see the
 #' channels and markers of each sample.
 #'
-#' If a file contains a spillover matrix (keyword `$SPILLOVER`, `SPILL` or
-#' `SPILLOVER`), events are compensated with it. Use [adjust_compensation()] to
-#' use a different matrix or to turn compensation off.
+#' A spillover matrix stored in a file (keyword `$SPILLOVER`, `SPILL` or
+#' `SPILLOVER`) is read with it. Compensation is part of the workspace: a new
+#' workspace copies the files' matrix, and every sample is compensated with
+#' the workspace's matrix (see [adjust_compensation()]). Without a workspace,
+#' each file's own matrix is used.
 #'
 #' FCS 3.0, 3.1 and 3.2 files in list mode are supported, with float, double
 #' or integer data. Spectral data must be unmixed before export.
@@ -69,6 +71,8 @@ read_fcs_one <- function(path, keywords, call = rlang::caller_env()) {
     layout = layout,
     channels = channel_table(layout),
     keywords = fcs$keywords,
+    # The file's own matrix: the default without a workspace, and copied into
+    # new workspaces. `comp` is the matrix in use (see compensate()).
     spill = spill,
     comp = spill
   )
@@ -146,7 +150,9 @@ check_samples <- function(data, arg = rlang::caller_arg(data), call = rlang::cal
 #' @param data A tibble of samples from [read_fcs()].
 #' @returns A tibble with one row per sample and channel and the columns
 #'   `sample`, `index`, `name`, `marker`, `detector`, `type` (`"scatter"`,
-#'   `"fluorescence"` or `"time"`), `range` and `compensated`.
+#'   `"fluorescence"` or `"time"`), `range` and `compensated` (whether the
+#'   detector is compensated: by the attached workspace's matrix, or without
+#'   a workspace by the file's).
 #' @examples
 #' \dontrun{
 #' read_fcs("path/to/fcs_files") |> get_channels()
@@ -154,6 +160,7 @@ check_samples <- function(data, arg = rlang::caller_arg(data), call = rlang::cal
 #' @export
 get_channels <- function(data) {
   data <- check_samples(data)
+  data <- compensate(data, attr(data, "workspace", exact = TRUE))
   recs <- vctrs::vec_data(data$events)
   rows <- lapply(seq_along(recs), function(i) {
     e <- recs[[i]]
@@ -172,92 +179,12 @@ get_channels <- function(data) {
   vctrs::vec_rbind(!!!rows)
 }
 
-#' Adjust compensation
-#'
-#' By default, events are compensated with the spillover matrix stored in the
-#' FCS file. `adjust_compensation()` replaces it with another matrix, restores
-#' the matrix from the file, or turns compensation off. [get_spillover()]
-#' returns the matrix currently in use.
-#'
-#' @param data A tibble of samples from [read_fcs()].
-#' @param spillover One of:
-#'   * a square spillover matrix with detector names as column names
-#'     (row `i`, column `j` is the spill of the dye of detector `i` into
-#'     detector `j`), used for all samples.
-#'   * `"file"` to use the matrix stored in each file.
-#'   * `FALSE` or `NULL` to turn compensation off.
-#' @returns `data` with updated compensation.
-#' @examples
-#' \dontrun{
-#' samples |> adjust_compensation(FALSE)
-#' samples |> adjust_compensation(my_matrix)
-#' }
-#' @export
-adjust_compensation <- function(data, spillover = "file") {
-  data <- check_samples(data)
-  recs <- vctrs::vec_data(data$events)
-  env <- rlang::current_env()
-  if (is.matrix(spillover)) {
-    check_spillover(spillover)
-  } else if (!(is.null(spillover) || isFALSE(spillover) || identical(spillover, "file"))) {
-    cli::cli_abort("{.arg spillover} must be a matrix, {.val file}, {.code FALSE} or {.code NULL}.")
-  }
-  recs <- lapply(recs, function(e) {
-    e$comp <- if (is.matrix(spillover)) {
-      missing <- setdiff(colnames(spillover), e$layout$detector)
-      if (length(missing) > 0) {
-        cli::cli_abort(
-          "{cli::qty(missing)}Spillover matrix names detector{?s} {.val {missing}} that {.file {basename(e$path)}} doesn't have.",
-          call = env
-        )
-      }
-      spillover
-    } else if (identical(spillover, "file")) {
-      e$spill
-    } else {
-      NULL
-    }
-    e
-  })
-  data$events <- new_events(recs)
-  data
-}
-
-check_spillover <- function(m, call = rlang::caller_env()) {
-  if (!is.numeric(m) || nrow(m) != ncol(m) || is.null(colnames(m))) {
-    cli::cli_abort("{.arg spillover} must be a square numeric matrix with detector names as column names.", call = call)
-  }
-  if (anyNA(m)) {
-    cli::cli_abort("{.arg spillover} must not contain missing values.", call = call)
-  }
-  if (abs(det(m)) < 1e-12) {
-    cli::cli_abort("{.arg spillover} is singular and can't be inverted.", call = call)
-  }
-  invisible(m)
-}
-
-#' Get the spillover matrix
-#'
-#' @param data A tibble of samples from [read_fcs()].
-#' @param sample Which sample: a row number or a value of `data$sample`.
-#' @returns The spillover matrix used to compensate the sample, or `NULL` if
-#'   its events are not compensated.
-#' @seealso [adjust_compensation()]
-#' @export
-get_spillover <- function(data, sample = 1) {
-  data <- check_samples(data)
-  i <- if (is.character(sample)) match(sample, data$sample) else sample
-  if (length(i) != 1 || is.na(i) || i < 1 || i > nrow(data)) {
-    cli::cli_abort("Can't find sample {.val {sample}}.")
-  }
-  vctrs::vec_data(data$events)[[i]]$comp
-}
-
 #' Get event data
 #'
 #' Reads the events of all samples into one wide tibble with one row per
 #' event: the sample metadata columns, followed by one column per requested
-#' channel. Values are compensated and on the linear scale.
+#' channel. Values are compensated (see [adjust_compensation()]) and on the
+#' linear scale.
 #'
 #' @param data A tibble of samples from [read_fcs()].
 #' @param ... Channels to return, as names or strings (see [get_channels()]). If
@@ -279,9 +206,8 @@ get_spillover <- function(data, sample = 1) {
 get_events <- function(data, ..., population = NULL, max_events = Inf, workspace = NULL) {
   data <- check_samples(data)
   keys <- vapply(rlang::ensyms(...), rlang::as_string, character(1))
-  if (!is.null(population)) {
-    workspace <- resolve_workspace(data, workspace)
-  }
+  workspace <- resolve_workspace(data, workspace, required = !is.null(population))
+  data <- compensate(data, workspace)
   masks <- population_masks(data, workspace, population)
   collect_events(data, keys, max_events, masks = masks)
 }

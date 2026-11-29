@@ -8,16 +8,19 @@
 # * populations: one row per step of a named population's path through gates;
 #                `negate` marks NOT steps.
 # * channels:    default transform per channel, for new gates and plots.
+# * spillover:   the spillover matrix, one row per pair of detectors (see
+#                compensation.R); empty for no compensation.
 # It holds no event data, so it can be saved, swapped and compared freely.
 
 #' Create a workspace
 #'
-#' A workspace holds what is decided by hand in an analysis: the channel
-#' settings, the gates and the populations. It holds no event data: the same
-#' workspace is applied to any set of samples, saved with [write_workspace()],
-#' and alternative workspaces can be kept side by side and swapped.
+#' A workspace holds what is decided by hand in an analysis: the
+#' compensation, the channel settings, the gates and the populations. It holds
+#' no event data: the same workspace is applied to any set of samples, saved
+#' with [write_workspace()], and alternative workspaces can be kept side by
+#' side and swapped. [workspace_format] specifies the tables.
 #'
-#' A workspace is a list of four tibbles, which can be inspected, filtered and
+#' A workspace is a list of five tibbles, which can be inspected, filtered and
 #' joined with dplyr:
 #'
 #' * `gates`: one row per gate, with its type, channels and the axis
@@ -28,16 +31,24 @@
 #'   [add_population()].
 #' * `channels`: the default transform of every channel, used for new gates
 #'   and for plots, so axes are the same across the whole experiment.
+#' * `spillover`: the spillover matrix all samples are compensated with, one
+#'   row per pair of detectors (see [adjust_compensation()]).
 #'
-#' @param samples A tibble of samples from [read_fcs()]. If given, channel
-#'   transforms are set up from the data: logicle with the width of the linear
+#' @param samples A tibble of samples from [read_fcs()]. If given, the
+#'   spillover matrix is taken from their FCS files, and channel transforms
+#'   are set up from the compensated data: logicle with the width of the linear
 #'   region estimated from the pooled events for fluorescence channels, linear
 #'   for scatter and time. Without samples, channel transforms are added with
 #'   defaults as gates are added.
 #' @param max_events Events per sample used to estimate the transforms.
+#' @param spillover The spillover matrix to start with. `NULL` takes the
+#'   matrix stored in the samples' FCS files, and stops if the files hold
+#'   different ones. Otherwise a sample name (that sample's file matrix), a
+#'   matrix, or `"none"`; see [adjust_compensation()].
 #'
 #' @returns A workspace.
-#' @seealso [add_gate()], [add_population()], [write_workspace()]
+#' @seealso [add_gate()], [add_population()], [adjust_compensation()],
+#'   [write_workspace()], [workspace_format]
 #' @examples
 #' \dontrun{
 #' workspace <- new_workspace(samples) |>
@@ -46,23 +57,30 @@
 #'   add_population("CD4 T cells", "Cells > CD4+")
 #' }
 #' @export
-new_workspace <- function(samples = NULL, max_events = 10000) {
-  channels <- empty_channels()
-  if (!is.null(samples)) {
-    samples <- check_samples(samples)
-    channels <- channels_from_samples(samples, max_events)
-  }
-  new_workspace_object(
+new_workspace <- function(samples = NULL, max_events = 10000, spillover = NULL) {
+  workspace <- new_workspace_object(
     gates = empty_gates(),
     vertices = empty_vertices(),
     populations = empty_populations(),
-    channels = channels
+    channels = empty_channels(),
+    spillover = empty_spillover()
   )
+  if (is.null(samples)) {
+    if (!is.null(spillover) && !identical(spillover, "none")) {
+      workspace$spillover <- spillover_table(check_spillover(spillover))
+    }
+    return(workspace)
+  }
+  samples <- check_samples(samples)
+  workspace$spillover <- spillover_table(start_spillover(samples, spillover))
+  workspace$channels <- channels_from_samples(compensate(samples, workspace), max_events)
+  workspace
 }
 
-new_workspace_object <- function(gates, vertices, populations, channels) {
+new_workspace_object <- function(gates, vertices, populations, channels, spillover) {
   structure(
-    list(gates = gates, vertices = vertices, populations = populations, channels = channels),
+    list(gates = gates, vertices = vertices, populations = populations, channels = channels,
+         spillover = spillover),
     class = "tidycyto_workspace"
   )
 }
@@ -456,6 +474,11 @@ path_label <- function(gate, negate) {
 
 # Printing ------------------------------------------------------------------------------
 
+compensation_summary <- function(workspace) {
+  m <- spillover_matrix(workspace)
+  if (is.null(m)) "not compensated" else sprintf("compensated (%d detectors)", ncol(m))
+}
+
 #' @export
 format.tidycyto_workspace <- function(x, ...) {
   n_gates <- nrow(x$gates)
@@ -463,11 +486,12 @@ format.tidycyto_workspace <- function(x, ...) {
   n_over <- length(unique(stats::na.omit(x$vertices$sample)))
   c(
     sprintf(
-      "<workspace> %d gate%s, %d population%s, %d channel%s%s",
+      "<workspace> %d gate%s, %d population%s, %d channel%s%s, %s",
       n_gates, if (n_gates == 1) "" else "s",
       n_pops, if (n_pops == 1) "" else "s",
       nrow(x$channels), if (nrow(x$channels) == 1) "" else "s",
-      if (n_over > 0) sprintf(", adjusted for %d sample%s", n_over, if (n_over == 1) "" else "s") else ""
+      if (n_over > 0) sprintf(", adjusted for %d sample%s", n_over, if (n_over == 1) "" else "s") else "",
+      compensation_summary(x)
     )
   )
 }

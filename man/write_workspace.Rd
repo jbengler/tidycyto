@@ -21,10 +21,11 @@ needed and overwrites existing workspace files in it.}
 returns a workspace.
 }
 \description{
-A workspace is saved as a folder of four CSV files, one per table:
-\code{gates.csv}, \code{vertices.csv}, \code{populations.csv} and \code{channels.csv}. The files
-are readable, diffable in git and editable in a spreadsheet. Numbers are
-written with full precision, so a workspace read back is identical.
+A workspace is saved as a folder of five CSV files, one per table:
+\code{gates.csv}, \code{vertices.csv}, \code{populations.csv}, \code{channels.csv} and
+\code{spillover.csv}. The files are readable, diffable in git and editable in a
+spreadsheet; \link{workspace_format} specifies every column. Numbers are written
+with full precision, so a workspace read back is identical.
 }
 \details{
 The saved workspace is the record of an analysis: \code{\link[=edit_workspace]{edit_workspace()}} and the

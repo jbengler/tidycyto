@@ -135,7 +135,7 @@ test_that("write_workspace and read_workspace round-trip exactly", {
     adjust_gate("CD3+", gate_interval(CD3, min = 1234.5678), sample = "sample, with comma")
   dir <- withr_local_dir()
   write_workspace(g, dir)
-  expect_setequal(list.files(dir), c("gates.csv", "vertices.csv", "populations.csv", "channels.csv"))
+  expect_setequal(list.files(dir), c("gates.csv", "vertices.csv", "populations.csv", "channels.csv", "spillover.csv"))
   expect_identical(read_workspace(dir), g)
 
   empty_dir <- file.path(dir, "empty")

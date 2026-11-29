@@ -181,6 +181,7 @@ sample_names <- function(data) {
 get_frequencies <- function(data, populations = NULL, of = NULL, workspace = NULL) {
   data <- check_samples(data)
   workspace <- resolve_workspace(data, workspace)
+  data <- compensate(data, workspace)
   pops <- resolve_populations(workspace, populations)
   ref <- if (is.null(of)) NULL else resolve_population(workspace, of)
   check_gate_channels(data, workspace, c(population_gates(pops), ref$steps$gate))
@@ -250,6 +251,7 @@ is_prefix <- function(prefix, steps) {
 get_mfi <- function(data, ..., populations = NULL, statistic = c("median", "mean"), workspace = NULL) {
   data <- check_samples(data)
   workspace <- resolve_workspace(data, workspace)
+  data <- compensate(data, workspace)
   statistic <- rlang::arg_match(statistic)
   markers <- vapply(rlang::ensyms(...), rlang::as_string, character(1))
   if (length(markers) == 0) {
@@ -316,6 +318,7 @@ check_workspace <- function(data, workspace = NULL) {
   data <- check_samples(data)
   workspace <- resolve_workspace(data, workspace)
   validate_workspace(workspace)
+  compensate(data, workspace)
   check_gate_channels(data, workspace, workspace$gates$gate)
 
   adjusted <- unique(stats::na.omit(workspace$vertices$sample))

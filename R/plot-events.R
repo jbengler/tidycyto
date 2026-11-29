@@ -43,7 +43,9 @@
 #'   panel would not match the colours. Adjust colours with `adjust_colors()`.
 #' @param gates Which gates to draw: `TRUE` draws every gate that follows
 #'   `population` in the gating tree and uses the plotted channels; `FALSE`
-#'   draws none; gate names draw only these.
+#'   draws none; gate names draw only these. Gates are orange-red lines on a
+#'   semi-transparent white halo, so they stand out on dark and light parts
+#'   of the plot alike.
 #' @param labels Whether to label gates with the percentage of the plotted
 #'   events inside them (percent of parent). Labels follow the panels: after
 #'   `split_plot(by = group)` they show the mean percentage of each group's
@@ -117,6 +119,7 @@ plot_events <- function(data, x, y = NULL, workspace = NULL, population = NULL, 
     ))
   }
   workspace <- resolve_workspace(data, workspace, required = !is.null(population))
+  data <- compensate(data, workspace)
   if (!(isTRUE(gates) || isFALSE(gates) || is.character(gates))) {
     cli::cli_abort("{.arg gates} must be {.code TRUE}, {.code FALSE} or gate names.")
   }

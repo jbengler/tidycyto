@@ -1,9 +1,10 @@
 #' Write and read workspaces
 #'
-#' A workspace is saved as a folder of four CSV files, one per table:
-#' `gates.csv`, `vertices.csv`, `populations.csv` and `channels.csv`. The files
-#' are readable, diffable in git and editable in a spreadsheet. Numbers are
-#' written with full precision, so a workspace read back is identical.
+#' A workspace is saved as a folder of five CSV files, one per table:
+#' `gates.csv`, `vertices.csv`, `populations.csv`, `channels.csv` and
+#' `spillover.csv`. The files are readable, diffable in git and editable in a
+#' spreadsheet; [workspace_format] specifies every column. Numbers are written
+#' with full precision, so a workspace read back is identical.
 #'
 #' The saved workspace is the record of an analysis: [edit_workspace()] and the
 #' verbs change the workspace in R, and nothing is saved until you write it.
@@ -51,15 +52,17 @@ read_workspace <- function(dir) {
     gates = empty_gates(),
     vertices = empty_vertices(),
     populations = empty_populations(),
-    channels = empty_channels()
+    channels = empty_channels(),
+    spillover = empty_spillover()
   )
   tables <- lapply(workspace_tables, function(table) read_table(file.path(dir, paste0(table, ".csv")), templates[[table]]))
   names(tables) <- workspace_tables
-  workspace <- new_workspace_object(tables$gates, tables$vertices, tables$populations, tables$channels)
+  workspace <- new_workspace_object(tables$gates, tables$vertices, tables$populations, tables$channels,
+                                    tables$spillover)
   validate_workspace(workspace, source = dir)
 }
 
-workspace_tables <- c("gates", "vertices", "populations", "channels")
+workspace_tables <- c("gates", "vertices", "populations", "channels", "spillover")
 
 write_table <- function(df, file) {
   out <- as.data.frame(df)
@@ -129,5 +132,6 @@ validate_workspace <- function(workspace, source = NULL, call = rlang::caller_en
   if (!all(workspace$populations$gate %in% g$gate)) {
     problem("has populations that use unknown gates.")
   }
+  validate_spillover_table(workspace$spillover, problem)
   workspace
 }

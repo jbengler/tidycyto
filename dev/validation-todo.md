@@ -21,6 +21,8 @@ At least one FCS file each from:
 - [ ] Sony (ID7000 or SH800), if available
 - [ ] a file with integer data (`$DATATYPE I`), if any instrument still writes it
 - [ ] a file larger than 100 MB (data offsets stored in TEXT, not HEADER)
+- [ ] single-stain compensation controls (cells and beads) with the samples
+  they belong to
 
 Keep them out of git (local folder, like `demo_files/`); tests skip when the
 folder is missing.
@@ -45,7 +47,12 @@ never becomes a dependency:
    negatives and values above `t`; `estimate_logicle()` compared with
    `flowCore::estimateLogicle()` (expect agreement in method, not necessarily
    identical numbers; document any difference).
-6. **Arcsinh:** `transform_arcsinh(cofactor)` equals
+6. **Spillover from controls:** `compute_spillover(controls)` compared with
+   `flowCore::spillover()` on real single-stain controls (cells and beads,
+   with and without an unstained control), and with the matrix the
+   instrument software computed from the same controls (the files'
+   `$SPILLOVER`). Needs a set of single-stain controls with their samples.
+7. **Arcsinh:** `transform_arcsinh(cofactor)` equals
    `flowCore::arcsinhTransform(a = 0, b = 1 / cofactor, c = 0)`.
 
 Optional, once FlowJo `.wsp` import exists: frequencies from a FlowJo workspace
