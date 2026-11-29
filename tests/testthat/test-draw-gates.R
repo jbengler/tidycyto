@@ -377,3 +377,17 @@ test_that("deleting a gate keeps the population shown", {
     expect_setequal(state$gating$gates$gate, cluster_gating()$gates$gate)
   })
 })
+
+test_that("the same channel on x and y gives a message, not a crash", {
+  skip_if_not_installed("shiny")
+  skip_if_not_installed("miniUI")
+  s <- cluster_samples()
+  app <- gadget_app(s, cluster_gating(), max_events = 1000)
+  shiny::testServer(app$server, {
+    session$setInputs(parent = "Cells", x = "CD4", y = "CD4", type = "polygon", view = "", split = "sample")
+    expect_error(output$main, "same channel")
+    # The gadget keeps going.
+    session$setInputs(y = "CD8")
+    expect_no_error(output$main)
+  })
+})

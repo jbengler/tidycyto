@@ -159,3 +159,8 @@ test_that("probability levels split the events into equal shares", {
   expect_equal(enclosed, seq(0.9, 0.1, by = -0.1), tolerance = 0.02)
   expect_equal(probability_levels(matrix(0, 3, 3)), numeric())
 })
+
+test_that("x and y must be different channels", {
+  s <- cluster_samples()
+  expect_error(plot_cells(s, CD4, CD4), "different channels")
+})

@@ -409,7 +409,7 @@ emphasize_gates <- function(plot, linewidth = 0.9, colour = gate_colour) {
 # Gadget ----------------------------------------------------------------------------------
 
 # The browser's part of the gadget. It only helps to point: it draws and edits
-# a proposed gate over the plot (dashed, with handles), and sends the points
+# a proposed gate over the plot (dashed, in the colour of saved gates, with handles), and sends the points
 # to R when the gate is saved. R checks them (proposal_gate()), stores the
 # gate and draws it; the browser never changes the gating, and every number
 # shown comes from R. Positions are in display units of the plot, mapped to
@@ -420,7 +420,7 @@ emphasize_gates <- function(plot, linewidth = 0.9, colour = gate_colour) {
 gadget_js <- r"---(
 (function() {
   var ns = 'http://www.w3.org/2000/svg';
-  var ink = '#1a5fb4';
+  var ink = '#D55E00';  // as saved gates (gate_colour), but dashed
   var cm = null, labels = [];
   // The proposed gate: points in display units; `edit` names the gate being
   // edited (null when drawing a new one), `type` its type.
@@ -559,9 +559,9 @@ gadget_js <- r"---(
     if (s.band) {
       var a = toPx(g, s.band[0], 0).x, b = toPx(g, s.band[1], 0).x;
       svg.appendChild(el('rect', { x: Math.min(a, b), y: g.top, width: Math.abs(b - a), height: g.bottom - g.top,
-                                   fill: 'rgba(26, 95, 180, 0.08)' }));
+                                   fill: 'rgba(213, 94, 0, 0.08)' }));
     }
-    if (s.fill) svg.appendChild(el('polygon', { points: points(s.fill), fill: 'rgba(26, 95, 180, 0.08)', stroke: 'none' }));
+    if (s.fill) svg.appendChild(el('polygon', { points: points(s.fill), fill: 'rgba(213, 94, 0, 0.08)', stroke: 'none' }));
     s.paths.forEach(function(ring) {
       svg.appendChild(el('polyline', { points: points(ring), fill: 'none', stroke: ink, 'stroke-width': 1.5,
                                        'stroke-dasharray': '5 3' }));
@@ -727,7 +727,6 @@ gadget_js <- r"---(
   }
   function openMenu(l, e) {
     closeMenu();
-    var h = $('#main');
     var menu = $('<div class="tc-menu"></div>');
     menu.append($('<div class="tc-menu-title"></div>').text(l.name));
     [['show', 'Show this population'], ['edit', 'Edit'], ['delete', 'Delete\u2026']].forEach(function(a) {
@@ -737,10 +736,15 @@ gadget_js <- r"---(
         closeMenu();
       }).appendTo(menu);
     });
-    var box = h[0].getBoundingClientRect();
-    menu.css({ left: (e.clientX - box.left + 6) + 'px', top: (e.clientY - box.top + 6) + 'px' });
     menu.on('mousedown mouseup click dblclick', function(ev) { ev.stopPropagation(); });
-    h.append(menu);
+    // Placed in the window, next to the mouse; near an edge it opens to the
+    // left or upwards, so it is never cut off.
+    $(document.body).append(menu);
+    var w = menu.outerWidth(), ht = menu.outerHeight(), pad = 6;
+    var left = e.clientX + pad, top = e.clientY + pad;
+    if (left + w > window.innerWidth - pad) left = Math.max(pad, e.clientX - w - pad);
+    if (top + ht > window.innerHeight - pad) top = Math.max(pad, e.clientY - ht - pad);
+    menu.css({ position: 'fixed', left: left + 'px', top: top + 'px' });
   }
   $(document).on('click', function(e) {
     if (!$(e.target).closest('.tc-menu, .tc-hot').length) closeMenu();
@@ -767,7 +771,6 @@ gadget_css <- "
   .tc-menu-item { padding: 5px 10px; cursor: pointer; }
   .tc-menu-item:hover { background: #e8f0fb; }
   #main img { cursor: crosshair; }
-  .tc-hint { color: #777; font-size: 90%; margin: 2px 0 8px 0; }
 "
 
 # A section that is collapsed until its summary line is clicked.
@@ -876,8 +879,6 @@ gadget_app <- function(data, gating, max_events) {
           style = "padding-left: 14px; overflow-y: auto; height: 100%; font-size: 90%;",
           heading("Gating"),
           shiny::radioButtons("type", "Type", choices = c("polygon", "rectangle", "quadrant"), inline = TRUE),
-          shiny::div(class = "tc-hint", shiny::textOutput("hint", inline = TRUE), shiny::br(),
-                     "Enter saves \u00b7 Backspace undoes \u00b7 Esc clears"),
           # Undo, Clear and Save are handled in the browser (gadget_js).
           shiny::fluidRow(
             shiny::column(6, browser_button("undo", "Undo", "btn-default btn-sm", "padding: 4px 2px;")),
@@ -919,6 +920,11 @@ gadget_app <- function(data, gating, max_events) {
 
     cells_plot <- function(d, ...) {
       shiny::req(input$x)
+      # A message in place of the plot, not an error that ends the gadget.
+      shiny::validate(shiny::need(
+        !identical(input$x, input$y),
+        "x and y are the same channel. Choose another y, or (histogram)."
+      ))
       y <- if (histogram()) NULL else rlang::sym(input$y)
       rlang::inject(plot_cells(
         d, !!rlang::sym(input$x), !!y,
@@ -973,14 +979,6 @@ gadget_app <- function(data, gating, max_events) {
       choices <- if (histogram()) "interval" else c("polygon", "rectangle", "quadrant")
       shiny::updateRadioButtons(session, "type", choices = choices, selected = choices[1], inline = TRUE)
     })
-
-    output$hint <- shiny::renderText(switch(input$type %||% "",
-      polygon = "Click the corners; drag a corner to move it.",
-      rectangle = "Drag a rectangle; drag a corner to adjust it.",
-      quadrant = "Click the centre; drag it to adjust.",
-      interval = "Drag along the x axis; drag an end to adjust it.",
-      ""
-    ))
 
     # Gates on this plot: those that can be replaced, edited or deleted.
     on_plot <- shiny::reactive(editable_gates(state$gating, input$parent, input$x, input$y))

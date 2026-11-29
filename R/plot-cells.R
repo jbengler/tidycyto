@@ -110,6 +110,12 @@ plot_cells <- function(data, x, y = NULL, gating = NULL, population = NULL, colo
   y_key <- if (rlang::quo_is_null(y_quo)) NULL else rlang::as_name(y_quo)
   color_quo <- rlang::enquo(color)
   color_key <- if (rlang::quo_is_null(color_quo)) NULL else rlang::as_name(color_quo)
+  if (identical(x_key, y_key)) {
+    cli::cli_abort(c(
+      "{.arg x} and {.arg y} must be different channels, not {.field {x_key}} twice.",
+      "i" = "For a histogram of {.field {x_key}}, leave out {.arg y}."
+    ))
+  }
   gating <- resolve_gating(data, gating, required = !is.null(population))
   if (!(isTRUE(gates) || isFALSE(gates) || is.character(gates))) {
     cli::cli_abort("{.arg gates} must be {.code TRUE}, {.code FALSE} or gate names.")
