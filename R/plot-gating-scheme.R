@@ -27,6 +27,10 @@
 #'   `sample`. With `rows`, the tree is laid out as one row of columns.
 #' @param steps Gate names: show only the panels with these gates, for example
 #'   to leave out scatter and live/dead gates.
+#' @param ncol Panels per row. `NULL` (default) puts a path in one row and
+#'   each level of the tree in one row; a number wraps all panels into one
+#'   grid of `ncol` columns, read row by row, level after level. Not with
+#'   `rows`, where the panels are the columns.
 #' @param width,height Panel size in mm. Below about 40 mm, gate names of
 #'   quadrant gates may not fit; pass `gate_names = FALSE` then.
 #' @param ... Passed on to [plot_events()], for example `gate_names`,
@@ -38,6 +42,7 @@
 #' @examples
 #' \dontrun{
 #' plot_gating_scheme(samples)
+#' plot_gating_scheme(samples, population = "Tregs", ncol = 3)
 #' plot_gating_scheme(samples, population = "Tregs", rows = condition)
 #' plot_gating_scheme(samples, population = "Tregs",
 #'                    steps = c("CD3+", "CD4+Foxp3+"), rows = sample)
@@ -46,8 +51,8 @@
 #'   plot_gating_scheme()
 #' }
 #' @export
-plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NULL, workspace = NULL,
-                               width = 40, height = 40, ...) {
+plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NULL, ncol = NULL,
+                               workspace = NULL, width = 40, height = 40, ...) {
   rlang::check_installed("tidylayouts", reason = "to arrange the gating scheme.")
   data <- check_samples(data)
   workspace <- resolve_workspace(data, workspace)
@@ -57,6 +62,17 @@ plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NUL
     rows_name <- rlang::as_name(rows)
     if (!rows_name %in% names(data)) {
       cli::cli_abort("Can't find column {.field {rows_name}} in {.arg data}.")
+    }
+  }
+  if (!is.null(ncol)) {
+    if (!rlang::is_scalar_integerish(ncol) || is.na(ncol) || ncol < 1) {
+      cli::cli_abort("{.arg ncol} must be a whole number of at least 1, not {.obj_type_friendly {ncol}}.")
+    }
+    if (split) {
+      cli::cli_abort(c(
+        "{.arg ncol} doesn't work with {.arg rows}.",
+        "i" = "With {.arg rows}, every panel is a column, split into rows by {.field {rows_name}}."
+      ))
     }
   }
 
@@ -110,15 +126,15 @@ plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NUL
   if (split) {
     return(do.call(tidylayouts::new_row, plots))
   }
+  if (!is.null(ncol)) {
+    # Panels are in tree order, level by level.
+    return(do.call(tidylayouts::new_grid, c(plots, list(ncol = min(ncol, length(plots))))))
+  }
   depths <- vapply(panels, `[[`, integer(1), "depth")
   layout <- NULL
   for (d in sort(unique(depths))) {
     row <- plots[depths == d]
-    layout <- if (is.null(layout)) {
-      do.call(tidylayouts::new_row, row)
-    } else {
-      do.call(tidylayouts::new_row, c(list(layout), row))
-    }
+    layout <- do.call(tidylayouts::new_row, c(if (!is.null(layout)) list(layout), row))
   }
   layout
 }

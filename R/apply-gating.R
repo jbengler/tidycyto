@@ -237,7 +237,7 @@ is_prefix <- function(prefix, steps) {
 #'
 #' @inheritParams get_frequencies
 #' @param ... Markers (channels) to summarise, as names or strings (see
-#'   [get_channels()]).
+#'   [get_channels()]). Leave empty for all channels.
 #' @param statistic `"median"` (the usual MFI) or `"mean"`.
 #'
 #' @returns A tibble with the sample metadata and the columns `population`,
@@ -246,6 +246,9 @@ is_prefix <- function(prefix, steps) {
 #' @examples
 #' \dontrun{
 #' get_mfi(samples, CD25, Ctla4, populations = c("Tregs", "Tconv"))
+#'
+#' # all channels
+#' get_mfi(samples, populations = "Tregs")
 #' }
 #' @export
 get_mfi <- function(data, ..., populations = NULL, statistic = c("median", "mean"), workspace = NULL) {
@@ -255,7 +258,7 @@ get_mfi <- function(data, ..., populations = NULL, statistic = c("median", "mean
   statistic <- rlang::arg_match(statistic)
   markers <- vapply(rlang::ensyms(...), rlang::as_string, character(1))
   if (length(markers) == 0) {
-    cli::cli_abort("Name at least one marker in {.arg ...}, for example {.code get_mfi(samples, CD25)}.")
+    markers <- vctrs::vec_data(data$events)[[1]]$channels$name
   }
   pops <- resolve_populations(workspace, populations)
   check_gate_channels(data, workspace, population_gates(pops))

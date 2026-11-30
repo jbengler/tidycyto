@@ -306,23 +306,30 @@ axis_map <- function(gate_transform, plot_transform, range, n = 257) {
 # What the browser needs to edit a gate: its shape in display units of the
 # plot shown (the sample's own shape when one sample is shown), and the stored
 # vertices, to keep points that were not moved exactly as they are.
-edit_start <- function(workspace, gate, sample, transforms, ranges) {
+#
+# `swapped`: the gate was drawn with x and y the other way round from the
+# plot. Everything the browser gets is in the plot's order (the gate's y on
+# the plot's x), and proposal_gate() swaps it back.
+edit_start <- function(workspace, gate, sample, transforms, ranges, swapped = FALSE) {
   def <- gate_definition(workspace, gate, sample %||% NA_character_)
   row <- def$row
   v <- def$vertices
   interval <- row$type == "interval"
+  swapped <- isTRUE(swapped) && !interval
+  # The gate's vertices and transforms in the plot's order.
+  shown <- if (swapped) data.frame(x = v$y, y = v$x) else v
+  tr_x <- transform_from_row(row, if (swapped) "y_" else "x_")
+  tr_y <- if (interval) NULL else transform_from_row(row, if (swapped) "x_" else "y_")
   maps <- if (row$type == "polygon") {
-    list(
-      x = axis_map(transform_from_row(row, "x_"), transforms$x, ranges$x),
-      y = axis_map(transform_from_row(row, "y_"), transforms$y, ranges$y)
-    )
+    list(x = axis_map(tr_x, transforms$x, ranges$x), y = axis_map(tr_y, transforms$y, ranges$y))
   }
   list(
     gate = row$gate_set,
     type = row$type,
-    x = to_display(v$x, transforms$x),
-    y = if (interval) NULL else to_display(v$y, transforms$y),
-    stored = v,
+    x = to_display(shown$x, transforms$x),
+    y = if (interval) NULL else to_display(shown$y, transforms$y),
+    stored = shown,
+    swapped = swapped,
     maps = maps
   )
 }
@@ -393,6 +400,16 @@ proposal_gate <- function(proposal, x, y, transforms, ranges, editing = NULL) {
   dy <- if (histogram) NULL else to_data(py, editing$y, editing$stored$y, transforms$y, ranges$y)
   if (!is.null(editing) && identical(dx, editing$stored$x) && (histogram || identical(dy, editing$stored$y))) {
     return(fail("Nothing changed.", "message"))
+  }
+  # A gate edited on swapped axes goes back to its own order.
+  if (isTRUE(editing$swapped)) {
+    channels <- c(x, y)
+    x <- channels[2]
+    y <- channels[1]
+    values <- list(dx, dy)
+    dx <- values[[2]]
+    dy <- values[[1]]
+    transforms <- list(x = transforms$y, y = transforms$x)
   }
   gate <- rlang::try_fetch(
     switch(type,
@@ -1054,9 +1071,7 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
             shiny::column(6, browser_button("clear", "Clear", "btn-default btn-sm", "padding: 4px 2px;"))
           ),
           shiny::br(),
-          browser_button("save", "Save gate\u2026", "btn-primary"),
-          shiny::br(), shiny::br(),
-          shiny::actionButton("delete", "Delete gate\u2026", width = "100%")
+          browser_button("save", "Save gate\u2026", "btn-primary")
         )
       )
       ),
@@ -1075,6 +1090,7 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
       # the save dialog (proposal_gate()).
       editing = NULL,
       pending = NULL,
+      deleting = NULL,
       keep = character(),
       message = NULL
     )
@@ -1208,6 +1224,8 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
     show_save_dialog <- function(proposal) {
       gate <- proposal$gate
       matching <- replaceable_gates(state$workspace, input$parent, input$x, input$y, gate$type)
+      # An edited gate is always offered, also one drawn on swapped axes.
+      if (!is.null(proposal$edit)) matching <- union(proposal$edit, matching)
       defaults <- if (!is.null(proposal$edit) && proposal$edit %in% matching) {
         list(mode = "replace", replace = proposal$edit, scope = if (is.null(view_sample())) "all" else "sample")
       } else {
@@ -1291,18 +1309,28 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
       clear_drawing()
     })
 
-    # Delete: a dialog to pick a gate on this plot, listing the populations
-    # that go with it.
-    show_delete_dialog <- function(selected = NULL) {
-      gates <- on_plot()
-      if (length(gates) == 0) {
-        notify("There is no gate on this plot to delete.", "warning")
+    # Delete (from a gate's label): a dialog confirming which gate goes, with
+    # the populations that go with it. A quadrant gate goes as a set of four.
+    show_delete_dialog <- function(gate) {
+      set <- state$workspace$gates$gate_set[state$workspace$gates$gate == gate]
+      if (length(set) != 1) {
         return()
       }
+      members <- state$workspace$gates$gate[state$workspace$gates$gate_set == set]
+      pops <- populations_using(state$workspace, set)
+      state$deleting <- set
       shiny::showModal(shiny::modalDialog(
         title = "Delete gate",
-        shiny::selectInput("delete_gate", "Gate", choices = gates, selected = selected),
-        shiny::uiOutput("delete_info"),
+        shiny::p(if (length(members) > 1) {
+          paste0("Delete the quadrant gates ", paste(members, collapse = ", "), "?")
+        } else {
+          paste0("Delete the gate ", set, "?")
+        }),
+        shiny::helpText(if (length(pops) == 0) {
+          "No population uses it."
+        } else {
+          paste0("Also removes the population", if (length(pops) > 1) "s" else "", ": ", paste(pops, collapse = ", "), ".")
+        }),
         footer = shiny::tagList(
           shiny::modalButton("Cancel"),
           shiny::actionButton("delete_confirm", "Delete", class = "btn-danger tc-confirm")
@@ -1311,7 +1339,6 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
         size = "s"
       ))
     }
-    shiny::observeEvent(input$delete, show_delete_dialog())
 
     # Actions from a gate label's menu.
     shiny::observeEvent(input$label_action, {
@@ -1319,15 +1346,19 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
       gate <- act$gate
       set <- state$workspace$gates$gate_set[state$workspace$gates$gate == gate]
       if (identical(act$action, "delete")) {
-        show_delete_dialog(selected = if (length(set) == 1 && set %in% on_plot()) set else gate)
+        show_delete_dialog(gate)
         return()
       }
       if (identical(act$action, "edit")) {
-        if (length(set) != 1 || !set %in% on_plot()) {
-          notify(paste0(gate, " was drawn with x and y the other way round; swap the channels to edit it."), "warning")
+        drawn <- gates_for_plot(state$workspace, parse_parent(input$parent), input$x,
+                                if (histogram()) NULL else input$y)
+        shown <- drawn[drawn$gate_set %in% set, , drop = FALSE]
+        if (length(set) != 1 || nrow(shown) == 0) {
+          notify(paste0(gate, " isn't drawn on this plot."), "warning")
           return()
         }
-        info <- edit_start(state$workspace, set, view_sample(), transforms(), ranges())
+        info <- edit_start(state$workspace, set, view_sample(), transforms(), ranges(),
+                           swapped = shown$swapped[1])
         state$editing <- info
         shiny::updateSelectInput(session, "type", selected = info$type)
         session$sendCustomMessage("tc_draw", list(
@@ -1349,19 +1380,13 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
       shiny::updateSelectInput(session, "parent", selected = parent_population(input$parent))
     })
 
-    output$delete_info <- shiny::renderUI({
-      shiny::req(input$delete_gate)
-      pops <- populations_using(state$workspace, input$delete_gate)
-      shiny::helpText(if (length(pops) == 0) {
-        "No population uses it."
-      } else {
-        paste("Also removes the population", if (length(pops) > 1) "s" else "", ": ", paste(pops, collapse = ", "), ".", sep = "")
-      })
-    })
-
     shiny::observeEvent(input$delete_confirm, {
-      deleted <- input$delete_gate
+      deleted <- state$deleting
       shiny::removeModal()
+      if (is.null(deleted) || !deleted %in% state$workspace$gates$gate_set) {
+        return()
+      }
+      state$deleting <- NULL
       state$workspace <- delete_gate(state$workspace, deleted)
       # The population shown stays, even if no population passes through it now.
       state$keep <- union(state$keep, input$parent)

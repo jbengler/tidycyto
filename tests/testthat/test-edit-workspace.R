@@ -106,8 +106,9 @@ test_that("the gadget server saves, replaces and deletes proposed gates", {
     expect_equal(get_frequencies(s, "CD4 box", workspace = state$workspace)$count, c(300L, 0L))
 
     # Deleting removes the gate and its population.
-    session$setInputs(delete = 1)
-    session$setInputs(delete_gate = "CD4 box", delete_confirm = 1)
+    session$setInputs(label_action = list(gate = "CD4 box", action = "delete"))
+    expect_equal(state$deleting, "CD4 box")
+    session$setInputs(delete_confirm = 1)
     expect_false("CD4 box" %in% state$workspace$gates$gate)
     expect_false("CD4 box" %in% state$workspace$populations$population)
   })
@@ -214,10 +215,6 @@ test_that("the gadget works from scratch, without any gates", {
     expect_equal(get_frequencies(s, "Cells", workspace = state$workspace)$count, c(900L, 900L))
     expect_true("Cells" %in% parent_choices(state$workspace))
     expect_equal(on_plot(), "Cells")
-    # Nothing to delete on another plot.
-    session$setInputs(x = "CD4", y = "CD8")
-    session$setInputs(delete = 1)
-    expect_match(state$message, "no gate on this plot")
   })
 })
 
@@ -324,9 +321,11 @@ test_that("a gate label's menu shows its population or deletes it", {
     # A gate no population uses below this parent cannot be shown.
     session$setInputs(label_action = list(gate = "CD4+CD8+", action = "show"))
     expect_match(state$message, "not part of a population")
-    expect_no_error(session$setInputs(label_action = list(gate = "CD4+CD8+", action = "delete")))
-    session$setInputs(delete_gate = "CD4+CD8+", delete_confirm = 1)
-    expect_false("CD4+CD8+" %in% state$workspace$gates$gate)
+    # Deleting a quadrant from any of its labels removes the set of four.
+    session$setInputs(label_action = list(gate = "CD4-CD8-", action = "delete"))
+    expect_equal(state$deleting, "CD4+CD8+")
+    session$setInputs(delete_confirm = 1)
+    expect_false(any(c("CD4+CD8+", "CD4-CD8-") %in% state$workspace$gates$gate))
     expect_no_error(session$setInputs(parent_up = 1))
   })
 })
@@ -375,8 +374,8 @@ test_that("deleting a gate keeps the population shown", {
     session$setInputs(proposal = propose("rectangle", c(5e4, 2e5), c(1e4, 9e4)))
     session$setInputs(save_mode = "new", save_name = "Big", save_confirm = 1)
     expect_true("Big" %in% state$workspace$gates$gate)
-    session$setInputs(delete = 1)
-    session$setInputs(delete_gate = "Big", delete_confirm = 1)
+    session$setInputs(label_action = list(gate = "Big", action = "delete"))
+    session$setInputs(delete_confirm = 1)
     expect_false("Big" %in% state$workspace$gates$gate)
     expect_equal(state$keep, "Cells > CD4-CD8+")
     # The other gates are untouched.
@@ -395,5 +394,69 @@ test_that("the same channel on x and y gives a message, not a crash", {
     # The gadget keeps going.
     session$setInputs(y = "CD8")
     expect_no_error(output$main)
+  })
+})
+
+test_that("a gate drawn with x and y swapped is deleted from its label", {
+  skip_if_not_installed("shiny")
+  skip_if_not_installed("miniUI")
+  s <- cluster_samples()
+  app <- gadget_app(s, cluster_workspace(), max_events = 1000)
+  shiny::testServer(app$server, {
+    # The quadrant gate is on CD4 x CD8; here it is shown on CD8 x CD4.
+    session$setInputs(parent = "Cells", x = "CD8", y = "CD4", type = "polygon", view = "", split = "sample")
+    expect_true("CD4+CD8+" %in% vapply(label_info(), `[[`, "", "gate"))
+    session$setInputs(label_action = list(gate = "CD4+CD8-", action = "delete"))
+    expect_equal(state$deleting, "CD4+CD8+")
+    session$setInputs(delete_confirm = 1)
+    expect_false("CD4+CD8-" %in% state$workspace$gates$gate)
+  })
+})
+
+test_that("gates drawn with x and y swapped are edited in the plot's order and saved in their own", {
+  g <- add_gate(cluster_workspace(), "P", gate_polygon(CD4, CD8, data.frame(x = c(100, 5000, 5000), y = c(100, 100, 5000)),
+                                                        x_transform = transform_logicle(w = 0.3),
+                                                        y_transform = transform_logicle(w = 0.6)))
+  # Shown on CD8 (x) against CD4 (y).
+  tr <- list(x = transform_logicle(w = 0.8), y = transform_logicle(w = 0.8))
+  ranges <- list(x = c(0, 4.5), y = c(0, 4.5))
+  info <- edit_start(g, "P", NULL, tr, ranges, swapped = TRUE)
+  expect_true(info$swapped)
+  expect_equal(info$stored$x, c(100, 100, 5000))    # CD8 values on the plot's x
+  expect_equal(info$x, tr$x$transform(c(100, 100, 5000)))
+  # The plot's x edges bend as the gate's CD8 axis (w = 0.6), its y edges as
+  # its CD4 axis (w = 0.3).
+  expect_equal(info$maps$x$to, transform_logicle(w = 0.6)$transform(tr$x$inverse(info$maps$x$from)))
+  expect_equal(info$maps$y$to, transform_logicle(w = 0.3)$transform(tr$y$inverse(info$maps$y$from)))
+
+  same <- propose("polygon", encode_inf(info$x), encode_inf(info$y), edit = "P")
+  expect_equal(proposal_gate(same, "CD8", "CD4", tr, ranges, editing = info)$error, "Nothing changed.")
+  # Move the third corner up in CD4 (the plot's y).
+  moved <- propose("polygon", info$x, c(info$y[1:2], tr$y$transform(8000)), edit = "P")
+  res <- proposal_gate(moved, "CD8", "CD4", tr, ranges, editing = info)
+  expect_equal(c(res$gate$x, res$gate$y), c("CD4", "CD8"))
+  expect_equal(res$gate$vertices$x, c(100, 5000, 8000))
+  expect_equal(res$gate$vertices$y, c(100, 100, 5000))
+  expect_no_error(adjust_gate(g, "P", res$gate))
+})
+
+test_that("Edit in the label menu works on swapped axes", {
+  skip_if_not_installed("shiny")
+  skip_if_not_installed("miniUI")
+  s <- cluster_samples()
+  app <- gadget_app(s, cluster_workspace(), max_events = 1000)
+  shiny::testServer(app$server, {
+    session$setInputs(parent = "Cells", x = "CD8", y = "CD4", type = "polygon", view = "", split = "sample")
+    session$setInputs(label_action = list(gate = "CD4+CD8-", action = "edit"))
+    info <- state$editing
+    expect_true(info$swapped)
+    # The centre, CD4 = CD8 = 1000, moved to CD8 = 2000 (the plot's x).
+    moved <- propose("quadrant", transforms()$x$transform(2000), info$y, edit = info$gate)
+    session$setInputs(proposal = moved)
+    expect_equal(state$pending$edit, "CD4+CD8+")
+    session$setInputs(save_mode = "replace", save_replace = "CD4+CD8+", save_scope = "all", save_confirm = 1)
+    v <- state$workspace$vertices
+    centre <- v[v$gate == "CD4+CD8+" & is.na(v$sample), ]
+    expect_equal(c(centre$x, centre$y), c(1000, 2000))
   })
 })

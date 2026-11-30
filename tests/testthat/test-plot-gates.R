@@ -148,6 +148,31 @@ test_that("plot_gating_scheme arranges the tree, a path, rows and steps", {
   expect_error(plot_gating_scheme(s, workspace = new_workspace()), "no populations")
 })
 
+test_that("plot_gating_scheme wraps panels into ncol columns", {
+  skip_if_not_installed("tidylayouts")
+  s <- cluster_samples()
+  s$condition <- c("ctrl", "treated")
+  g <- cluster_workspace()
+
+  path <- unclass(plot_gating_scheme(s, workspace = g, population = "CD4 T", ncol = 1))
+  expect_equal(path$type, "grid")
+  expect_equal(path$ncol, 1)
+  expect_length(path$children, 2)
+  # More columns than panels: as many columns as panels.
+  expect_equal(unclass(plot_gating_scheme(s, workspace = g, population = "CD4 T", ncol = 5))$ncol, 2)
+  expect_equal(unclass(plot_gating_scheme(s, workspace = g, population = "CD4 T"))$type, "row")
+
+  # The tree: all panels in one grid, level after level.
+  tree <- unclass(plot_gating_scheme(s, workspace = g, ncol = 2))
+  expect_equal(tree$type, "grid")
+  expect_equal(tree$ncol, 2)
+  expect_equal(vapply(tree$children, `[[`, character(1), "type"), c("plot", "plot", "plot", "spacer"))
+
+  expect_error(plot_gating_scheme(s, workspace = g, ncol = 0), "whole number")
+  expect_error(plot_gating_scheme(s, workspace = g, ncol = 1.5), "whole number")
+  expect_error(plot_gating_scheme(s, workspace = g, population = "CD4 T", rows = condition, ncol = 2), "doesn't work with")
+})
+
 test_that("theme_cyto draws a box around the panel", {
   s <- cluster_samples()
   p <- plot_events(s[1, ], CD4, CD8)

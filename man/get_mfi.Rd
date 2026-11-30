@@ -16,7 +16,7 @@ get_mfi(
 \item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}.}
 
 \item{...}{Markers (channels) to summarise, as names or strings (see
-\code{\link[=get_channels]{get_channels()}}).}
+\code{\link[=get_channels]{get_channels()}}). Leave empty for all channels.}
 
 \item{populations}{Populations (see \code{\link[=add_population]{add_population()}}) or paths of gates
 such as \code{"Cells > Live > CD3+"}. \code{NULL} returns all populations of the
@@ -40,5 +40,8 @@ Values are compensated and on the linear scale.
 \examples{
 \dontrun{
 get_mfi(samples, CD25, Ctla4, populations = c("Tregs", "Tconv"))
+
+# all channels
+get_mfi(samples, populations = "Tregs")
 }
 }

@@ -80,7 +80,9 @@ test_that("MFI summarises markers per population", {
 
   empty <- cluster_workspace() |> adjust_gate("CD4+", gate_interval(CD4, min = 1e6))
   expect_true(is.na(get_mfi(s[1, ], workspace = empty, CD4, populations = "Cells > CD4+")$value))
-  expect_error(get_mfi(s, workspace = cluster_workspace()), "at least one marker")
+  all <- get_mfi(s[1, ], workspace = cluster_workspace(), populations = "CD4 T")
+  expect_equal(all$marker, get_channels(s[1, ])$name)
+  expect_equal(all$value[all$marker == "CD4"], mfi$value[mfi$marker == "CD4" & mfi$population == "CD4 T"])
 })
 
 test_that("get_events returns the events of a population", {

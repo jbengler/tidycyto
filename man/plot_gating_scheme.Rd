@@ -9,6 +9,7 @@ plot_gating_scheme(
   population = NULL,
   rows = NULL,
   steps = NULL,
+  ncol = NULL,
   workspace = NULL,
   width = 40,
   height = 40,
@@ -26,6 +27,11 @@ plot_gating_scheme(
 
 \item{steps}{Gate names: show only the panels with these gates, for example
 to leave out scatter and live/dead gates.}
+
+\item{ncol}{Panels per row. \code{NULL} (default) puts a path in one row and
+each level of the tree in one row; a number wraps all panels into one
+grid of \code{ncol} columns, read row by row, level after level. Not with
+\code{rows}, where the panels are the columns.}
 
 \item{workspace}{A workspace from \code{\link[=new_workspace]{new_workspace()}}. \code{NULL} uses the workspace attached
 to \code{data} with \code{\link[=set_workspace]{set_workspace()}}.}
@@ -66,6 +72,7 @@ quadrants of a quadrant gate, are drawn in one panel.
 \examples{
 \dontrun{
 plot_gating_scheme(samples)
+plot_gating_scheme(samples, population = "Tregs", ncol = 3)
 plot_gating_scheme(samples, population = "Tregs", rows = condition)
 plot_gating_scheme(samples, population = "Tregs",
                    steps = c("CD3+", "CD4+Foxp3+"), rows = sample)

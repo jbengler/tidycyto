@@ -161,7 +161,7 @@ samples |>
   plot_events(CD4, Foxp3)
 ```
 
-![](man/figures/README-pseudocolor-1.png)<!-- -->
+<img src="man/figures/README-pseudocolor.png" alt="" width="243" />
 
 `split_plot()` from tidyplots splits by any metadata column, for example
 one panel per sample:
@@ -173,7 +173,7 @@ samples |>
   split_plot(by = sample)
 ```
 
-![](man/figures/README-pseudocolor-split-1.png)<!-- -->
+<img src="man/figures/README-pseudocolor-split.png" alt="" width="498" />
 
 Scatter and time channels are linear:
 
@@ -183,7 +183,7 @@ samples |>
   plot_events(FSC_A, SSC_A)
 ```
 
-![](man/figures/README-scatter-1.png)<!-- -->
+<img src="man/figures/README-scatter.png" alt="" width="244" />
 
 ### Styles
 
@@ -204,7 +204,7 @@ new_row(
 )
 ```
 
-![](man/figures/README-styles-1.png)<!-- -->
+<img src="man/figures/README-styles.png" alt="" width="486" />
 
 With `color`, contours compare groups in one plot, each group’s samples
 counting equally:
@@ -213,7 +213,7 @@ counting equally:
 plot_events(samples, CD3, CD4, style = "contour", color = group)
 ```
 
-![](man/figures/README-contour-groups-1.png)<!-- -->
+<img src="man/figures/README-contour-groups.png" alt="" width="325" />
 
 ### Histograms
 
@@ -224,7 +224,7 @@ samples |>
   plot_events(CD25)
 ```
 
-![](man/figures/README-histogram-1.png)<!-- -->
+<img src="man/figures/README-histogram.png" alt="" width="238" />
 
 ### Adjust with tidyplots verbs
 
@@ -248,7 +248,7 @@ samples |>
   adjust_y_axis(limits = decades(2, 5))
 ```
 
-![](man/figures/README-decades-1.png)<!-- -->
+<img src="man/figures/README-decades.png" alt="" width="243" />
 
 The same trimming is available directly as
 `plot_events(x_decades = c(3, 5))`.
@@ -262,7 +262,7 @@ samples |>
   split_plot(by = group)
 ```
 
-![](man/figures/README-split-1.png)<!-- -->
+<img src="man/figures/README-split.png" alt="" width="498" />
 
 Transforms are chosen per axis, as `"logicle"`, `"arcsinh"`, `"linear"`
 or a transform object with fixed parameters, in `plot_events()` or later
@@ -276,7 +276,7 @@ samples |>
   adjust_y_axis_title("Foxp3 Pacific Blue")
 ```
 
-![](man/figures/README-verbs-1.png)<!-- -->
+<img src="man/figures/README-verbs.png" alt="" width="237" />
 
 ### Size, layouts and saving
 
@@ -370,7 +370,7 @@ get_workspace(samples)
 plot_gating_scheme(samples, height = 20, width = 20, rows = sample)
 ```
 
-![](man/figures/README-get-workspace-1.png)<!-- -->
+<img src="man/figures/README-get-workspace.png" alt="" width="417" />
 
 The fixed channel transforms make every plot of a channel use the same
 axis. A workspace is a list of five plain tibbles (`gates`, `vertices`,
@@ -411,12 +411,97 @@ samples <- read_fcs("demo_files", keywords = "TUBE NAME") |>
 samples <- edit_workspace(samples)
 get_frequencies(samples) |> tibble::view()
 plot_gating_scheme(samples)
-write_workspace(samples, "workspace_v1")
+write_workspace(samples, "demo_files/workspace_v1")
 
 # Day 2: continue from the saved version
-samples <- samples |> set_workspace("workspace_v1") |> edit_workspace()
-write_workspace(samples, "workspace_v2")
+samples <- samples |> set_workspace("demo_files/workspace_v1") |> edit_workspace()
+write_workspace(samples, "demo_files/workspace_v2")
 ```
+
+### My workflow
+
+``` r
+library(dplyr)
+my_samples <- read_fcs("demo_files", keywords = "TUBE NAME") |>
+  mutate(group = if_else(substr(tube_name, 5, 5) == "C", "control", "treatment"))
+```
+
+The workspace, written as code:
+
+``` r
+lg <- function(w) transform_logicle(w = w)
+
+my_workspace <- new_workspace(my_samples) |>
+  adjust_channel(CD25,  transform = lg(0.733)) |>
+  adjust_channel(PE_A,  transform = lg(0.569)) |>
+  adjust_channel(CD4,   transform = lg(0.762)) |>
+  adjust_channel(Foxp3, transform = lg(0.514)) |>
+  adjust_channel(CD3,   transform = lg(0.674)) |>
+  adjust_channel(Ctla4, transform = lg(0.831)) |>
+  adjust_channel(dead,  transform = lg(0.523)) |>
+  add_gate("Cells", gate_polygon(FSC_A, SSC_A, data.frame(
+    x = c(58200, 47380, 52790, 126700, 186800, 240900, 254800, 224100, 165800, 120700, 96070),
+    y = c(48000, 22750, 8926, 7724, 12530, 16740, 35370, 52210, 73240, 73850, 69040)
+  ), x_transform = "linear", y_transform = "linear")) |>
+  add_gate("Singlets", gate_polygon(FSC_A, FSC_H, data.frame(
+    x = c(35960, 254200, 260200, 50390),
+    y = c(40780, 237900, 225300, 28760)
+  ), x_transform = "linear", y_transform = "linear")) |>
+  add_gate("Living", gate_polygon(FSC_A, dead, data.frame(
+    x = c(51580, 78020, 170600, 224700, 250500, 254100, 209700, 148400, 102700),
+    y = c(1048, -70.87, -114.2, -68.38, 47.55, 548.5, 1430, 2351, 1673)
+  ), x_transform = "linear", y_transform = lg(0.523))) |>
+  add_gate("CD4 T cells", gate_polygon(CD3, CD4, data.frame(
+    x = c(2494, 1609, 3191, 23540, 68580, 100400, 63850, 11080),
+    y = c(63860, 6726, 2417, 3351, 7717, 38800, 70240, 105300)
+  ), x_transform = lg(0.674), y_transform = lg(0.762))) |>
+  add_gate("Treg", gate_polygon(CD3, Foxp3, data.frame(
+    x = c(1392, 103500, 51840, 11680, 2453, 896.8, 793.2, 915.5),
+    y = c(222, 1583, 5924, 10190, 8844, 3978, 561.4, 331.1)
+  ), x_transform = lg(0.674), y_transform = lg(0.514))) |>
+  add_population("Cells", "Cells") |>
+  add_population("Singlets", "Cells > Singlets") |>
+  add_population("Living", "Cells > Singlets > Living") |>
+  add_population("CD4 T cells", "Cells > Singlets > Living > CD4 T cells") |>
+  add_population("Treg", "Cells > Singlets > Living > CD4 T cells > Treg")
+
+my_samples <- my_samples |> set_workspace(my_workspace)
+```
+
+``` r
+plot_gating_scheme(my_samples, population = "Treg", ncol = 3)
+```
+
+<img src="man/figures/README-my-gating-scheme.png" alt="" width="618" />
+
+``` r
+my_samples |>
+  plot_events(CD3, Foxp3, population = "Cells") |>
+  split_plot(by = group)
+```
+
+<img src="man/figures/README-my-events.png" alt="" width="498" />
+
+``` r
+library(tidyplots)
+
+my_samples |>
+  get_frequencies() |> 
+  tidyplot(x = population, y = percent_of_parent, color = group) |> 
+  add_boxplot()
+```
+
+<img src="man/figures/README-my-frequencies.png" alt="" width="329" />
+
+``` r
+my_samples |>
+  get_mfi() |> 
+  filter(population == "Treg") |> 
+  tidyplot(x = value, y = marker, color = group) |> 
+  add_boxplot()
+```
+
+<img src="man/figures/README-my-mfi.png" alt="" width="347" />
 
 The gadget opens in a dialog window. If it doesn’t show up (for example
 in Positron), open it in the viewer pane or the browser instead:
@@ -446,13 +531,13 @@ second. The gating tab has three columns:
   gate on this plot, for all samples or only the sample shown. The
   likely choice is preselected and the name field is ready for typing,
   so: draw, Enter, type the name, Enter. Backspace undoes the last step
-  and Escape clears the drawing. **Delete gate…** removes a gate and the
-  populations using it; the population shown stays.
+  and Escape clears the drawing.
 
 Click a gate’s label for a menu: **Show this population** steps into the
 gate, **Edit** puts handles on the gate to drag (then Enter to save; for
 a single sample shown, the change applies to that sample), and
-**Delete…** removes it.
+**Delete…** removes it, together with the populations using it (the
+population shown stays).
 
 The browser only helps you point: the gate you draw or edit is a dashed
 outline over the plot, and only saving sends its points to R, which
@@ -529,7 +614,7 @@ freq |>
   remove_legend()
 ```
 
-![](man/figures/README-frequencies-plot-1.png)<!-- -->
+<img src="man/figures/README-frequencies-plot.png" alt="" width="453" />
 
 ``` r
 get_mfi(samples, CD25, Ctla4, populations = c("Tregs", "Tconv")) |>
@@ -567,7 +652,7 @@ samples |>
   split_plot(by = group)
 ```
 
-![](man/figures/README-gates-1.png)<!-- -->
+<img src="man/figures/README-gates.png" alt="" width="498" />
 
 Labels show the gate name above the percentage, on a semi-transparent
 white box so they stay readable on the density. `gate_names = FALSE`
@@ -587,7 +672,7 @@ plot_events(samples, CD25, population = c("Tregs", "Tconv"),
            color = population)
 ```
 
-![](man/figures/README-overlay-populations-1.png)<!-- -->
+<img src="man/figures/README-overlay-populations.png" alt="" width="315" />
 
 …or conditions within one population, here split by population:
 
@@ -597,7 +682,7 @@ plot_events(samples, Ctla4, population = c("Tregs", "Tconv"),
   split_plot(by = population)
 ```
 
-![](man/figures/README-overlay-groups-1.png)<!-- -->
+<img src="man/figures/README-overlay-groups.png" alt="" width="577" />
 
 Colours are changed with `adjust_colors()`, and `color = sample` shows
 every sample as its own curve.
@@ -613,7 +698,7 @@ tree, or with `population` only the path to one population. Like
 plot_gating_scheme(samples, population = "Tregs")
 ```
 
-![](man/figures/README-scheme-1.png)<!-- -->
+<img src="man/figures/README-scheme.png" alt="" width="612" />
 
 With `rows`, every step becomes a column split into rows, so conditions
 or samples can be compared step by step. `steps` picks the panels to
@@ -624,7 +709,7 @@ plot_gating_scheme(samples, population = "Tregs",
                    steps = c("Live", "CD4+Foxp3+"), rows = group)
 ```
 
-![](man/figures/README-scheme-rows-1.png)<!-- -->
+<img src="man/figures/README-scheme-rows.png" alt="" width="433" />
 
 ### Checking a workspace against data
 
@@ -681,7 +766,7 @@ events |>
   remove_legend()
 ```
 
-![](man/figures/README-summary-1.png)<!-- -->
+<img src="man/figures/README-summary.png" alt="" width="233" />
 
 ## Compensation
 
@@ -718,7 +803,7 @@ compensation, and documents it in a supplement:
 plot_compensation(samples, channels = c("CD4", "Foxp3", "CD25"), size = 25)
 ```
 
-![](man/figures/README-compensation-1.png)<!-- -->
+<img src="man/figures/README-compensation.png" alt="" width="469" />
 
 The **Compensation** tab of `edit_workspace()` shows the same grid next
 to the matrix: click a panel or a value to change how much one dye
