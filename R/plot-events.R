@@ -118,8 +118,8 @@ plot_events <- function(data, x, y = NULL, population = NULL, color = NULL,
       "i" = "For a histogram of {.field {x_key}}, leave out {.arg y}."
     ))
   }
-  workspace <- resolve_workspace(data, required = !is.null(population))
-  data <- compensate(data, workspace)
+  entries <- resolve_entries(data, required = !is.null(population))
+  data <- compensate(data, entries)
   if (!(isTRUE(gates) || isFALSE(gates) || is.character(gates))) {
     cli::cli_abort("{.arg gates} must be {.code TRUE}, {.code FALSE} or gate names.")
   }
@@ -135,7 +135,7 @@ plot_events <- function(data, x, y = NULL, population = NULL, color = NULL,
 
   x_info <- channel_info(data, x_key)
   y_info <- if (is.null(y_key)) NULL else channel_info(data, y_key)
-  pops <- if (is.null(population)) list() else lapply(population, resolve_population, workspace = workspace)
+  pops <- if (is.null(population)) list() else lapply(population, resolve_population, entries = entries)
   title <- pooled_title(data)
   # Group columns state how many samples they merge, in split_plot() strips
   # and colour legends: "control (n = 5)".
@@ -143,20 +143,20 @@ plot_events <- function(data, x, y = NULL, population = NULL, color = NULL,
 
   # Gates follow one parent population; with several populations, none.
   drawn <- NULL
-  if (!is.null(workspace) && length(pops) <= 1) {
+  if (!is.null(entries) && length(pops) <= 1) {
     parent <- if (length(pops) == 0) data.frame(gate = character(), negate = logical()) else pops[[1]]$steps
-    drawn <- gates_for_plot(workspace, parent, x_info$name, y_info$name, gates)
+    drawn <- gates_for_plot(entries, parent, x_info$name, y_info$name, gates)
   }
   has_gates <- !is.null(drawn) && nrow(drawn) > 0
   if (has_gates) {
-    check_gate_channels(data, workspace, drawn$gate)
+    check_gate_channels(data, entries, drawn$gate)
   }
 
   collect <- function(p) {
     ev <- collect_events(
       data, c(x_key, y_key), max_events,
-      masks = if (is.null(p)) NULL else population_masks(data, workspace, p$label),
-      extra = if (has_gates) gate_membership(data, workspace, drawn),
+      masks = if (is.null(p)) NULL else population_masks(data, entries, p$label),
+      extra = if (has_gates) gate_membership(data, entries, drawn),
       weights = TRUE
     )
     if (!is.null(p)) {
@@ -187,8 +187,8 @@ plot_events <- function(data, x, y = NULL, population = NULL, color = NULL,
     labels <- FALSE
   }
 
-  x_tr <- pick_transform(x_transform, x_info, ev[[x_info$name]], workspace, drawn %||% workspace_empty_drawn(), "x")
-  x_limits <- axis_limits(x_tr, x_decades %||% channel_decades(workspace, x_info$name))
+  x_tr <- pick_transform(x_transform, x_info, ev[[x_info$name]], entries, drawn %||% entries_empty_drawn(), "x")
+  x_limits <- axis_limits(x_tr, x_decades %||% channel_decades(entries, x_info$name))
 
   if (is.null(y_key)) {
     plot <- if (is.null(color_key)) {
@@ -201,8 +201,8 @@ plot_events <- function(data, x, y = NULL, population = NULL, color = NULL,
       tidyplots::adjust_y_axis(limits = c(0, if (has_gates) histogram_gate_top else 105)) |>
       tidyplots::adjust_y_axis_title("% of max")
   } else {
-    y_tr <- pick_transform(y_transform, y_info, ev[[y_info$name]], workspace, drawn %||% workspace_empty_drawn(), "y")
-    y_limits <- axis_limits(y_tr, y_decades %||% channel_decades(workspace, y_info$name))
+    y_tr <- pick_transform(y_transform, y_info, ev[[y_info$name]], entries, drawn %||% entries_empty_drawn(), "y")
+    y_limits <- axis_limits(y_tr, y_decades %||% channel_decades(entries, y_info$name))
     plot <- if (is.null(color_key)) {
       rlang::inject(tidyplots::tidyplot(ev, x = !!rlang::sym(x_info$name), y = !!rlang::sym(y_info$name)))
     } else {
@@ -236,7 +236,7 @@ plot_events <- function(data, x, y = NULL, population = NULL, color = NULL,
 
   if (has_gates) {
     plot <- add_gate_layers(
-      plot, data, workspace, drawn,
+      plot, data, entries, drawn,
       x_tr = x_tr,
       y_tr = if (is.null(y_key)) linear_transform() else y_tr,
       x_limits = x_limits,
@@ -284,7 +284,7 @@ with_sample_counts <- function(data) {
   data
 }
 
-workspace_empty_drawn <- function() {
+entries_empty_drawn <- function() {
   g <- empty_gates()
   g$swapped <- logical()
   g

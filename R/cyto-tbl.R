@@ -2,22 +2,22 @@
 #
 # read_fcs() returns a `cyto_tbl`: a tibble of samples. cyto_data() makes it
 # data, by attaching the entries (gates, populations, channel settings,
-# compensation; see workspace.R) as an attribute, like sf carries geometry.
+# compensation; see entries.R) as an attribute, like sf carries geometry.
 # dplyr verbs keep the entries (dplyr_reconstruct() copies attributes);
 # bind_rows() keeps them only if all inputs carry the same entries. A tibble
 # that loses its `events` column is no longer a cyto_tbl. Operations outside
 # dplyr (base merge(), grouping) may drop the entries; functions then fail
 # rather than silently working without them.
 
-new_cyto_tbl <- function(x, workspace = NULL) {
+new_cyto_tbl <- function(x, entries = NULL) {
   x <- tibble::new_tibble(x, class = "cyto_tbl")
-  attr(x, "workspace") <- workspace
+  attr(x, "entries") <- entries
   x
 }
 
 # The entries of data from cyto_data(), or NULL for plain samples.
 data_entries <- function(data) {
-  attr(data, "workspace", exact = TRUE)
+  attr(data, "entries", exact = TRUE)
 }
 
 is_cyto_data <- function(x) {
@@ -91,36 +91,36 @@ cyto_data <- function(samples, spillover = "files") {
     ))
   }
   samples <- check_samples(samples)
-  workspace <- new_workspace()
-  workspace$input <- input
-  workspace <- set_spillover_start(workspace, samples, spillover)
-  new_cyto_tbl(samples, workspace)
+  entries <- new_entries()
+  entries$input <- input
+  entries <- set_spillover_start(entries, samples, spillover)
+  new_cyto_tbl(samples, entries)
 }
 
 # Set the compensation entries start from, and the spillover to it: "files",
 # "none", a sample name or a matrix (which starts from "none", so all its
 # values are entries of their own).
-set_spillover_start <- function(workspace, samples, spillover, call = rlang::caller_env()) {
+set_spillover_start <- function(entries, samples, spillover, call = rlang::caller_env()) {
   if (is.matrix(spillover)) {
-    workspace$start <- "none"
-    workspace$start_spillover <- empty_spillover()
-    workspace$spillover <- spillover_table(check_spillover(spillover, call = call))
-    return(workspace)
+    entries$start <- "none"
+    entries$start_spillover <- empty_spillover()
+    entries$spillover <- spillover_table(check_spillover(spillover, call = call))
+    return(entries)
   }
   if (!rlang::is_string(spillover)) {
     cli::cli_abort("{.arg spillover} must be {.val files}, {.val none}, a sample name, or a matrix.", call = call)
   }
   m <- if (spillover == "files") start_spillover(samples, NULL, call = call) else start_spillover(samples, spillover, call = call)
-  workspace$start <- spillover
-  workspace$start_spillover <- spillover_table(m)
-  workspace$spillover <- workspace$start_spillover
-  workspace
+  entries$start <- spillover
+  entries$start_spillover <- spillover_table(m)
+  entries$spillover <- entries$start_spillover
+  entries
 }
 
 # The entries to use: those of the data, else NULL (or an error if required).
-resolve_workspace <- function(data, required = TRUE, call = rlang::caller_env()) {
-  workspace <- data_entries(data)
-  if (is.null(workspace) && required) {
+resolve_entries <- function(data, required = TRUE, call = rlang::caller_env()) {
+  entries <- data_entries(data)
+  if (is.null(entries) && required) {
     cli::cli_abort(
       c(
         "{.arg data} has no gates: these are plain samples.",
@@ -129,40 +129,40 @@ resolve_workspace <- function(data, required = TRUE, call = rlang::caller_env())
       call = call
     )
   }
-  workspace
+  entries
 }
 
 #' @importFrom pillar tbl_sum
 #' @export
 tbl_sum.cyto_tbl <- function(x, ...) {
-  workspace <- data_entries(x)
+  entries <- data_entries(x)
   times <- if (cli::is_utf8_output()) " \u00d7 " else " x "
   size <- paste0(format(nrow(x), big.mark = ","), times, ncol(x))
-  if (is.null(workspace)) {
+  if (is.null(entries)) {
     return(c("Cytometry samples" = size))
   }
   c(
     "Cytometry data" = size,
-    "Gates" = workspace_summary(workspace),
-    "Compensation" = compensation_summary(workspace)
+    "Gates" = entries_summary(entries),
+    "Compensation" = compensation_summary(entries)
   )
 }
 
 #' @export
 print.cyto_tbl <- function(x, ...) {
   NextMethod()
-  workspace <- data_entries(x)
-  if (!is.null(workspace) && nrow(workspace$populations) > 0) {
+  entries <- data_entries(x)
+  if (!is.null(entries) && nrow(entries$populations) > 0) {
     cat("\n")
-    print(gating_tree(workspace))
+    print(gating_tree(entries))
   }
   invisible(x)
 }
 
-workspace_summary <- function(workspace) {
-  pops <- unique(workspace$populations$population)
-  n_gates <- nrow(workspace$gates)
-  n_over <- length(unique(stats::na.omit(workspace$vertices$sample)))
+entries_summary <- function(entries) {
+  pops <- unique(entries$populations$population)
+  n_gates <- nrow(entries$gates)
+  n_over <- length(unique(stats::na.omit(entries$vertices$sample)))
   paste0(
     n_gates, " gate", if (n_gates == 1) "" else "s", ", ",
     length(pops), " population", if (length(pops) == 1) "" else "s",
@@ -176,7 +176,7 @@ workspace_summary <- function(workspace) {
 # has an events column, otherwise a plain tibble.
 cyto_restore <- function(data, template) {
   if (!"events" %in% names(data) || !is_events(data$events)) {
-    attr(data, "workspace") <- NULL
+    attr(data, "entries") <- NULL
     return(tibble::as_tibble(data))
   }
   new_cyto_tbl(data, data_entries(template))
@@ -196,9 +196,9 @@ dplyr_reconstruct.cyto_tbl <- function(data, template) {
 
 # vctrs (bind_rows) -------------------------------------------------------------------
 
-common_workspace <- function(x, y, x_arg = "", y_arg = "") {
-  gx <- attr(x, "workspace", exact = TRUE)
-  gy <- attr(y, "workspace", exact = TRUE)
+common_entries <- function(x, y, x_arg = "", y_arg = "") {
+  gx <- attr(x, "entries", exact = TRUE)
+  gy <- attr(y, "entries", exact = TRUE)
   if (is.null(gx) || is.null(gy) || identical(gx, gy)) {
     return(gx %||% gy)
   }
@@ -213,7 +213,7 @@ common_workspace <- function(x, y, x_arg = "", y_arg = "") {
 
 #' @exportS3Method vctrs::vec_ptype2
 vec_ptype2.cyto_tbl.cyto_tbl <- function(x, y, ...) {
-  new_cyto_tbl(vctrs::tib_ptype2(x, y, ...), common_workspace(x, y))
+  new_cyto_tbl(vctrs::tib_ptype2(x, y, ...), common_entries(x, y))
 }
 
 #' @exportS3Method vctrs::vec_ptype2

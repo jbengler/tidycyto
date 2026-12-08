@@ -1,5 +1,5 @@
 Package: tidycyto
-Title: Tidy Flow Cytometry Analysis
+Title: Tidy Flow Cytometry Analysis for Scientific Papers
 Version: 0.0.0.9000
 Authors@R: 
     person("Jan Broder", "Engler", , "broder.engler@gmail.com", role = c("aut", "cre", "cph"),
@@ -10,6 +10,8 @@ Description: The goal of 'tidycyto' is to make flow cytometry analysis tidy.
     displayed in publication-ready FACS plots on biexponential (logicle)
     scales, built as 'tidyplots'.
 License: MIT + file LICENSE
+URL: https://jbengler.github.io/tidycyto/, https://github.com/jbengler/tidycyto
+BugReports: https://github.com/jbengler/tidycyto/issues
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.3
@@ -37,5 +39,6 @@ Suggests:
     testthat (>= 3.0.0),
     tidylayouts
 Remotes:
-    jbengler/tidylayouts
+    jbengler/tidylayouts,
+    jbengler/tidyplots
 Config/testthat/edition: 3

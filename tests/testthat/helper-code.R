@@ -4,7 +4,7 @@
 # name, without rows that only repeat a channel's default; vertices by gate,
 # sample and vertex; spillover by pair. The input expression is left out
 # (the stand-in cyto_data() below doesn't record it).
-canonical_workspace <- function(w) {
+canonical_entries <- function(w) {
   ch <- w$channels
   default <- vapply(seq_len(nrow(ch)), function(i) is_default_channel_row(ch[i, ]), logical(1))
   ch <- ch[!default, , drop = FALSE]
@@ -31,18 +31,18 @@ expect_round_trip <- function(w) {
   env <- new.env(parent = asNamespace("tidycyto"))
   env$samples <- NULL
   env$cyto_data <- function(samples, spillover = "files") {
-    start <- new_workspace()
+    start <- new_entries()
     start$start <- spillover
     start$start_spillover <- w$start_spillover
     start$spillover <- w$start_spillover
     start
   }
   eval(parse(text = code), env)
-  expect_identical(canonical_workspace(env$rebuilt), canonical_workspace(w))
+  expect_identical(canonical_entries(env$rebuilt), canonical_entries(w))
   invisible(code)
 }
 
 # Samples with entries attached, as cyto_data() and the verbs make them.
-attach_ws <- function(data, workspace) {
-  new_cyto_tbl(data, workspace)
+attach_entries <- function(data, entries) {
+  new_cyto_tbl(data, entries)
 }

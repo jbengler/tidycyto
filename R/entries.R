@@ -2,8 +2,8 @@
 #
 # What is decided by hand in an analysis (the "entries") is kept as a set of
 # plain tibbles without list-columns, attached to the samples by cyto_data()
-# (see cyto-tbl.R). Internally this set is called a workspace; the API has no
-# function or argument of that name.
+# (see cyto-tbl.R), with class `tidycyto_entries`. The API has no function or
+# argument of that name.
 # * gates:       one row per gate (geometry type, channels, the transforms it
 #                was drawn in).
 # * vertices:    one row per vertex; `sample` is NA for the default shape and
@@ -14,7 +14,7 @@
 # * spillover:   the spillover matrix, one row per pair of detectors whose
 #                spillover is not 0 (see compensation.R); empty for none.
 # Two fields record how the data object was made, for the code cyto_gadget()
-# prints (see workspace-code.R):
+# prints (see data-code.R):
 # * input:       the expression cyto_data() was given its samples as.
 # * start:       the compensation it started with: "files", "none" or a
 #                sample name, and `start_spillover`, that matrix's table.
@@ -22,8 +22,8 @@
 # Entries without samples: empty, or started from samples (their files'
 # spillover matrix, and transforms estimated from their events). Internal:
 # users start with cyto_data().
-new_workspace <- function(samples = NULL, max_events = 10000, spillover = NULL) {
-  workspace <- new_workspace_object(
+new_entries <- function(samples = NULL, max_events = 10000, spillover = NULL) {
+  entries <- new_entries_object(
     gates = empty_gates(),
     vertices = empty_vertices(),
     populations = empty_populations(),
@@ -32,47 +32,47 @@ new_workspace <- function(samples = NULL, max_events = 10000, spillover = NULL) 
   )
   if (is.null(samples)) {
     if (!is.null(spillover) && !identical(spillover, "none")) {
-      workspace$spillover <- spillover_table(check_spillover(spillover))
+      entries$spillover <- spillover_table(check_spillover(spillover))
     }
-    return(workspace)
+    return(entries)
   }
   samples <- check_samples(samples)
-  workspace$spillover <- spillover_table(start_spillover(samples, spillover))
-  workspace$channels <- channels_from_samples(compensate(samples, workspace), max_events)
-  workspace
+  entries$spillover <- spillover_table(start_spillover(samples, spillover))
+  entries$channels <- channels_from_samples(compensate(samples, entries), max_events)
+  entries
 }
 
-new_workspace_object <- function(gates, vertices, populations, channels, spillover,
+new_entries_object <- function(gates, vertices, populations, channels, spillover,
                                  input = NULL, start = "none", start_spillover = empty_spillover()) {
   structure(
     list(gates = gates, vertices = vertices, populations = populations, channels = channels,
          spillover = spillover, input = input, start = start, start_spillover = start_spillover),
-    class = "tidycyto_workspace"
+    class = "tidycyto_entries"
   )
 }
 
-is_workspace <- function(x) {
-  inherits(x, "tidycyto_workspace")
+is_entries <- function(x) {
+  inherits(x, "tidycyto_entries")
 }
 
-check_workspace_arg <- function(workspace, arg = rlang::caller_arg(workspace), call = rlang::caller_env()) {
-  if (!is_workspace(workspace)) {
+check_entries_arg <- function(entries, arg = rlang::caller_arg(entries), call = rlang::caller_env()) {
+  if (!is_entries(entries)) {
     cli::cli_abort("{.arg {arg}} must be data from {.fn cyto_data}.", call = call)
   }
-  workspace
+  entries
 }
 
 # Channels without a setting get a transform estimated from the samples: the
 # gadget's start on new data (see cyto_gadget()). Settings that exist stay.
-estimate_missing_channels <- function(workspace, samples, max_events = 10000) {
+estimate_missing_channels <- function(entries, samples, max_events = 10000) {
   info <- vctrs::vec_data(samples$events)[[1]]$channels
-  if (all(info$name %in% workspace$channels$channel)) {
-    return(workspace)
+  if (all(info$name %in% entries$channels$channel)) {
+    return(entries)
   }
-  estimated <- channels_from_samples(compensate(samples, workspace), max_events)
-  new <- estimated[!estimated$channel %in% workspace$channels$channel, , drop = FALSE]
-  workspace$channels <- vctrs::vec_rbind(workspace$channels, new)
-  workspace
+  estimated <- channels_from_samples(compensate(samples, entries), max_events)
+  new <- estimated[!estimated$channel %in% entries$channels$channel, , drop = FALSE]
+  entries$channels <- vctrs::vec_rbind(entries$channels, new)
+  entries
 }
 
 # Table schemas -------------------------------------------------------------------------
@@ -157,16 +157,16 @@ channels_from_samples <- function(samples, max_events) {
   vctrs::vec_rbind(empty_channels(), !!!rows)
 }
 
-# Transform of a channel: from the workspace, or a default that is added to it.
-channel_transform <- function(workspace, channel) {
-  row <- workspace$channels[workspace$channels$channel == channel, , drop = FALSE]
+# Transform of a channel: from the entries, or a default that is added to it.
+channel_transform <- function(entries, channel) {
+  row <- entries$channels[entries$channels$channel == channel, , drop = FALSE]
   if (nrow(row) == 1) {
-    return(list(workspace = workspace, transform = transform_from_row(row, "")))
+    return(list(entries = entries, transform = transform_from_row(row, "")))
   }
   type <- channel_type(channel)
   transform <- if (type == "fluorescence") transform_logicle() else linear_transform()
-  workspace$channels <- vctrs::vec_rbind(workspace$channels, channel_row(channel, transform))
-  list(workspace = workspace, transform = transform)
+  entries$channels <- vctrs::vec_rbind(entries$channels, channel_row(channel, transform))
+  list(entries = entries, transform = transform)
 }
 
 # Adding and removing gates -------------------------------------------------------------
@@ -198,13 +198,13 @@ channel_transform <- function(workspace, channel) {
 #' }
 #' @export
 add_gate <- function(x, name = NULL, gate) {
-  update_workspace(x, function(workspace) {
-    workspace <- check_workspace_arg(workspace)
+  update_entries(x, function(entries) {
+    entries <- check_entries_arg(entries)
     if (!is_gate(gate)) {
       cli::cli_abort("{.arg gate} must be a gate, for example from {.fn gate_polygon}.")
     }
     names <- gate_names(gate, name)
-    existing <- intersect(names, workspace$gates$gate)
+    existing <- intersect(names, entries$gates$gate)
     if (length(existing) > 0) {
       cli::cli_abort(
         c(
@@ -214,8 +214,8 @@ add_gate <- function(x, name = NULL, gate) {
       )
     }
 
-    res <- resolve_gate_transforms(workspace, gate)
-    workspace <- res$workspace
+    res <- resolve_gate_transforms(entries, gate)
+    entries <- res$entries
     gate <- res$gate
 
     rows <- lapply(seq_along(names), function(i) {
@@ -236,12 +236,12 @@ add_gate <- function(x, name = NULL, gate) {
         }
       ))
     })
-    workspace$gates <- vctrs::vec_rbind(empty_gates(), workspace$gates, !!!rows)
-    workspace$vertices <- vctrs::vec_rbind(
-      workspace$vertices,
+    entries$gates <- vctrs::vec_rbind(empty_gates(), entries$gates, !!!rows)
+    entries$vertices <- vctrs::vec_rbind(
+      entries$vertices,
       !!!lapply(names, function(n) vertex_rows(n, NA_character_, gate$vertices))
     )
-    workspace
+    entries
   })
 }
 
@@ -263,24 +263,24 @@ gate_names <- function(gate, name, call = rlang::caller_env()) {
 }
 
 # Transforms a gate was drawn in: its own, or the channel defaults. A channel
-# the workspace doesn't know yet gets the gate's transform as its default.
-resolve_gate_transforms <- function(workspace, gate) {
+# the entries don't know yet gets the gate's transform as its default.
+resolve_gate_transforms <- function(entries, gate) {
   for (axis in c("x", "y")) {
     channel <- gate[[axis]]
     field <- paste0(axis, "_transform")
     if (is.na(channel)) {
       next
     }
-    known <- channel %in% workspace$channels$channel
+    known <- channel %in% entries$channels$channel
     if (is.null(gate[[field]])) {
-      res <- channel_transform(workspace, channel)
-      workspace <- res$workspace
+      res <- channel_transform(entries, channel)
+      entries <- res$entries
       gate[[field]] <- res$transform
     } else if (!known) {
-      workspace$channels <- vctrs::vec_rbind(workspace$channels, channel_row(channel, gate[[field]]))
+      entries$channels <- vctrs::vec_rbind(entries$channels, channel_row(channel, gate[[field]]))
     }
   }
-  list(workspace = workspace, gate = gate)
+  list(entries = entries, gate = gate)
 }
 
 vertex_rows <- function(gate, sample, vertices) {
@@ -296,9 +296,9 @@ vertex_rows <- function(gate, sample, vertices) {
 #' @rdname add_gate
 #' @export
 adjust_gate <- function(x, name, gate, sample = NULL) {
-  update_workspace(x, function(workspace) {
-    workspace <- check_workspace_arg(workspace)
-    row <- workspace$gates[workspace$gates$gate == name, , drop = FALSE]
+  update_entries(x, function(entries) {
+    entries <- check_entries_arg(entries)
+    row <- entries$gates[entries$gates$gate == name, , drop = FALSE]
     if (nrow(row) == 0) {
       cli::cli_abort("Can't find gate {.val {name}}.")
     }
@@ -310,9 +310,9 @@ adjust_gate <- function(x, name, gate, sample = NULL) {
     if (!is.null(sample) && (!is.character(sample) || anyNA(sample) || length(sample) == 0)) {
       cli::cli_abort("{.arg sample} must be a character vector of sample names, or {.code NULL}.")
     }
-    members <- workspace$gates$gate[workspace$gates$gate_set == row$gate_set]
+    members <- entries$gates$gate[entries$gates$gate_set == row$gate_set]
     targets <- sample %||% NA_character_
-    v <- workspace$vertices
+    v <- entries$vertices
     # `%in%` matches NA to NA, so this also covers the default shape.
     drop <- v$gate %in% members & v$sample %in% targets
     rows <- list()
@@ -321,21 +321,21 @@ adjust_gate <- function(x, name, gate, sample = NULL) {
         rows <- c(rows, list(vertex_rows(m, s, gate$vertices)))
       }
     }
-    workspace$vertices <- vctrs::vec_rbind(v[!drop, ], !!!rows)
-    workspace
+    entries$vertices <- vctrs::vec_rbind(v[!drop, ], !!!rows)
+    entries
   })
 }
 
 #' @rdname add_gate
 #' @export
 remove_gate <- function(x, name) {
-  update_workspace(x, function(workspace) {
-    workspace <- check_workspace_arg(workspace)
-    missing <- setdiff(name, workspace$gates$gate)
+  update_entries(x, function(entries) {
+    entries <- check_entries_arg(entries)
+    missing <- setdiff(name, entries$gates$gate)
     if (length(missing) > 0) {
       cli::cli_abort("{cli::qty(missing)}Can't find gate{?s} {.val {missing}}.")
     }
-    used <- workspace$populations[workspace$populations$gate %in% name, , drop = FALSE]
+    used <- entries$populations[entries$populations$gate %in% name, , drop = FALSE]
     if (nrow(used) > 0) {
       cli::cli_abort(
         c(
@@ -344,9 +344,9 @@ remove_gate <- function(x, name) {
         )
       )
     }
-    workspace$gates <- workspace$gates[!workspace$gates$gate %in% name, ]
-    workspace$vertices <- workspace$vertices[!workspace$vertices$gate %in% name, ]
-    workspace
+    entries$gates <- entries$gates[!entries$gates$gate %in% name, ]
+    entries$vertices <- entries$vertices[!entries$vertices$gate %in% name, ]
+    entries
   })
 }
 
@@ -380,18 +380,18 @@ remove_gate <- function(x, name) {
 #' }
 #' @export
 add_population <- function(x, name, path) {
-  update_workspace(x, function(workspace) {
-    workspace <- check_workspace_arg(workspace)
+  update_entries(x, function(entries) {
+    entries <- check_entries_arg(entries)
     if (!is.character(name) || length(name) != 1 || is.na(name) || name == "") {
       cli::cli_abort("{.arg name} must be a single, non-empty string.")
     }
-    if (name %in% workspace$populations$population) {
+    if (name %in% entries$populations$population) {
       cli::cli_abort(
         c("Population {.val {name}} already exists.", "i" = "Remove it first with {.fn remove_population}.")
       )
     }
     steps <- parse_path(path)
-    missing <- setdiff(steps$gate, workspace$gates$gate)
+    missing <- setdiff(steps$gate, entries$gates$gate)
     if (length(missing) > 0) {
       cli::cli_abort(
         c(
@@ -401,22 +401,22 @@ add_population <- function(x, name, path) {
       )
     }
     rows <- tibble::tibble(population = name, step = seq_len(nrow(steps)), gate = steps$gate, negate = steps$negate)
-    workspace$populations <- vctrs::vec_rbind(workspace$populations, rows)
-    workspace
+    entries$populations <- vctrs::vec_rbind(entries$populations, rows)
+    entries
   })
 }
 
 #' @rdname add_population
 #' @export
 remove_population <- function(x, name) {
-  update_workspace(x, function(workspace) {
-    workspace <- check_workspace_arg(workspace)
-    missing <- setdiff(name, workspace$populations$population)
+  update_entries(x, function(entries) {
+    entries <- check_entries_arg(entries)
+    missing <- setdiff(name, entries$populations$population)
     if (length(missing) > 0) {
       cli::cli_abort("{cli::qty(missing)}Can't find population{?s} {.val {missing}}.")
     }
-    workspace$populations <- workspace$populations[!workspace$populations$population %in% name, ]
-    workspace
+    entries$populations <- entries$populations[!entries$populations$population %in% name, ]
+    entries
   })
 }
 
@@ -446,17 +446,17 @@ path_label <- function(gate, negate) {
 
 # Printing ------------------------------------------------------------------------------
 
-compensation_summary <- function(workspace) {
-  m <- spillover_matrix(workspace)
+compensation_summary <- function(entries) {
+  m <- spillover_matrix(entries)
   if (is.null(m)) {
     return("not compensated")
   }
-  n <- nrow(workspace$spillover)
+  n <- nrow(entries$spillover)
   sprintf("compensated (%d spillover value%s, %d detectors)", n, if (n == 1) "" else "s", ncol(m))
 }
 
 #' @export
-format.tidycyto_workspace <- function(x, ...) {
+format.tidycyto_entries <- function(x, ...) {
   n_gates <- nrow(x$gates)
   n_pops <- length(unique(x$populations$population))
   n_over <- length(unique(stats::na.omit(x$vertices$sample)))
@@ -473,7 +473,7 @@ format.tidycyto_workspace <- function(x, ...) {
 }
 
 #' @export
-print.tidycyto_workspace <- function(x, ...) {
+print.tidycyto_entries <- function(x, ...) {
   cat(format(x), "\n", sep = "")
   if (nrow(x$populations) > 0) {
     cat("\n")
@@ -496,8 +496,8 @@ print.tidycyto_workspace <- function(x, ...) {
 
 # Tree of all populations: nodes are path prefixes, labelled by their last
 # step and by the populations that end there.
-gating_tree <- function(workspace) {
-  pops <- workspace$populations
+gating_tree <- function(entries) {
+  pops <- entries$populations
   pops <- pops[order(match(pops$population, unique(pops$population)), pops$step), ]
   ids <- character()
   labels <- character()
@@ -531,18 +531,18 @@ gating_tree <- function(workspace) {
 
 # Verbs take data from cyto_data(), whose entries `f` updates, or (internally,
 # in the gadget and tests) the entries themselves.
-update_workspace <- function(x, f, call = rlang::caller_env()) {
+update_entries <- function(x, f, call = rlang::caller_env()) {
   # Errors raised inside `f` should name the verb, not `f(x)`.
   verb_call <- rlang::frame_call(call)
-  run <- function(workspace) {
-    tryCatch(f(workspace), rlang_error = function(e) {
+  run <- function(entries) {
+    tryCatch(f(entries), rlang_error = function(e) {
       if (is.call(e$call) && identical(e$call[[1]], quote(f))) {
         e$call <- verb_call
       }
       stop(e)
     })
   }
-  if (is_workspace(x)) {
+  if (is_entries(x)) {
     return(run(x))
   }
   if (is_cyto_data(x)) {
@@ -602,19 +602,19 @@ adjust_channel <- function(x, channel, transform = NULL, w = NULL, decades = NUL
       cli::cli_abort("{.arg w} must be a single number.")
     }
   }
-  update_workspace(x, function(workspace) {
+  update_entries(x, function(entries) {
     if (!is.null(transform)) {
       transform <- check_gate_transform(transform)
     }
     if (!is.null(decades)) {
       check_decades_arg(decades)
     }
-    i <- which(workspace$channels$channel == channel)
+    i <- which(entries$channels$channel == channel)
     if (length(i) == 0) {
-      workspace <- channel_transform(workspace, channel)$workspace
-      i <- which(workspace$channels$channel == channel)
+      entries <- channel_transform(entries, channel)$entries
+      i <- which(entries$channels$channel == channel)
     }
-    row <- workspace$channels[i, , drop = FALSE]
+    row <- entries$channels[i, , drop = FALSE]
     current <- transform_from_row(row, "")
     if (!is.null(w)) {
       p <- current$params
@@ -629,8 +629,8 @@ adjust_channel <- function(x, channel, transform = NULL, w = NULL, decades = NUL
       transform %||% current,
       decades %||% c(row$decades_neg, row$decades_pos)
     )
-    workspace$channels[i, ] <- new
-    workspace
+    entries$channels[i, ] <- new
+    entries
   })
 }
 
@@ -650,37 +650,37 @@ check_decades_arg <- function(decades, call = rlang::caller_env()) {
   }
 }
 
-# Axis range of a channel in decades, or NULL if the workspace sets none.
-channel_decades <- function(workspace, channel) {
-  if (is.null(workspace)) {
+# Axis range of a channel in decades, or NULL if the entries sets none.
+channel_decades <- function(entries, channel) {
+  if (is.null(entries)) {
     return(NULL)
   }
-  row <- workspace$channels[workspace$channels$channel == channel, , drop = FALSE]
+  row <- entries$channels[entries$channels$channel == channel, , drop = FALSE]
   if (nrow(row) != 1 || (is.na(row$decades_neg) && is.na(row$decades_pos))) {
     return(NULL)
   }
   c(row$decades_neg, row$decades_pos)
 }
 
-# Consistency of the tables, for workspaces whose tables were changed by hand.
-validate_workspace <- function(workspace, call = rlang::caller_env()) {
+# Consistency of the tables, for entries whose tables were changed by hand.
+validate_entries <- function(entries, call = rlang::caller_env()) {
   problem <- function(msg) cli::cli_abort(paste("The data", msg), call = call)
-  g <- workspace$gates
+  g <- entries$gates
   if (anyDuplicated(g$gate)) {
     problem("has duplicated gate names.")
   }
   if (!all(g$type %in% c("polygon", "rectangle", "interval", "quadrant"))) {
     problem("has unknown gate types.")
   }
-  if (!all(workspace$vertices$gate %in% g$gate)) {
+  if (!all(entries$vertices$gate %in% g$gate)) {
     problem("has vertices of unknown gates.")
   }
-  if (!all(g$gate %in% workspace$vertices$gate[is.na(workspace$vertices$sample)])) {
+  if (!all(g$gate %in% entries$vertices$gate[is.na(entries$vertices$sample)])) {
     problem("has gates without default vertices.")
   }
-  if (!all(workspace$populations$gate %in% g$gate)) {
+  if (!all(entries$populations$gate %in% g$gate)) {
     problem("has populations that use unknown gates.")
   }
-  validate_spillover_table(workspace$spillover, problem)
-  workspace
+  validate_spillover_table(entries$spillover, problem)
+  entries
 }

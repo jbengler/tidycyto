@@ -4,7 +4,7 @@
 # units, plus the axis transforms it was drawn in. It knows nothing about the
 # hierarchy; populations are paths through gates (see add_population()).
 # Constructors return a `tidycyto_gate`, which add_gate() turns into rows of
-# the workspace tables.
+# the entries tables.
 
 #' Gates
 #'

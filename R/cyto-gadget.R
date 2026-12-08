@@ -116,8 +116,8 @@ cyto_gadget <- function(x, controls = NULL, tab = c("gating", "compensation"), m
   if (!is.null(controls)) {
     controls <- check_samples(controls)
   }
-  workspace <- estimate_missing_channels(data_entries(data), data)
-  app <- gadget_app(data, workspace, max_events, tab = tab, controls = controls)
+  entries <- estimate_missing_channels(data_entries(data), data)
+  app <- gadget_app(data, entries, max_events, tab = tab, controls = controls)
   result <- shiny::runGadget(app$ui, app$server, viewer = viewer, stopOnCancel = FALSE)
   # The gadget prints the code itself: a visible result's autoprint is lost
   # when a gadget closes in some RStudio contexts (R Markdown chunks).
@@ -127,14 +127,14 @@ cyto_gadget <- function(x, controls = NULL, tab = c("gating", "compensation"), m
 # The code of the entries the gadget returned (NULL: cancelled), printed,
 # copied to the clipboard when clipr can, and returned invisibly. `name`: the
 # variable cyto_gadget() was opened on, NULL for an expression.
-finish_data_code <- function(workspace, name) {
-  if (is.null(workspace)) {
+finish_data_code <- function(entries, name) {
+  if (is.null(entries)) {
     code <- new_data_code()
     print(code)
     return(invisible(code))
   }
   assigned <- name %||% "workspace"
-  code <- data_code(workspace, name = assigned, source = assigned)
+  code <- data_code(entries, name = assigned, source = assigned)
   print(code)
   if (rlang::is_installed("clipr") && isTRUE(clipr::clipr_available())) {
     clipr::write_clip(unclass(code))
@@ -143,7 +143,7 @@ finish_data_code <- function(workspace, name) {
   if (is.null(name)) {
     cli::cli_inform(c("i" = "Opened on an expression, so the code assigns to {.code workspace}."))
   }
-  input <- workspace$input
+  input <- entries$input
   if (!is.null(input) && !is.symbol(input)) {
     cli::cli_inform(c(
       "i" = "The samples were given to {.fn cyto_data} as code; define them above as a variable:",
@@ -160,8 +160,8 @@ finish_data_code <- function(workspace, name) {
 # `keep`: further paths to offer, such as the population shown, which can lose
 # its last population when a gate below it is deleted. Kept only while its
 # gates exist.
-parent_choices <- function(workspace, keep = character()) {
-  pops <- workspace$populations
+parent_choices <- function(entries, keep = character()) {
+  pops <- entries$populations
   paths <- character()
   for (p in unique(pops$population)) {
     s <- pops[pops$population == p, , drop = FALSE]
@@ -171,7 +171,7 @@ parent_choices <- function(workspace, keep = character()) {
     }
   }
   for (k in setdiff(keep, c("", paths))) {
-    if (all(parse_parent(k)$gate %in% workspace$gates$gate)) paths <- c(paths, k)
+    if (all(parse_parent(k)$gate %in% entries$gates$gate)) paths <- c(paths, k)
   }
   paths <- unique(paths)
   stats::setNames(c("", paths), c("All events", paths))
@@ -217,33 +217,33 @@ draft_gate <- function(type, x, y, points = NULL, brush = NULL, x_transform = NU
 
 # Gates that can be edited on this plot: those following `parent` on the
 # channels shown, one entry per quadrant set.
-editable_gates <- function(workspace, parent, x, y) {
-  drawn <- gates_for_plot(workspace, parse_parent(parent), x, if (identical(y, "")) NULL else y)
+editable_gates <- function(entries, parent, x, y) {
+  drawn <- gates_for_plot(entries, parse_parent(parent), x, if (identical(y, "")) NULL else y)
   drawn <- drawn[!drawn$swapped, , drop = FALSE]
   unique(drawn$gate_set)
 }
 
-# Save a drawn gate into the workspace. New gates also get a population per gate
+# Save a drawn gate into the entries. New gates also get a population per gate
 # (named like the gate) for the path parent > gate, so they become part of the
 # tree. `edit`: name of an existing gate (or quadrant set) to redraw instead.
-commit_gate <- function(workspace, gate, parent, name = NULL, edit = NULL, sample = NULL) {
+commit_gate <- function(entries, gate, parent, name = NULL, edit = NULL, sample = NULL) {
   steps <- parse_parent(parent)
   if (!is.null(edit)) {
-    return(adjust_gate(workspace, edit, gate, sample = sample))
+    return(adjust_gate(entries, edit, gate, sample = sample))
   }
   if (gate$type == "quadrant") {
     names <- gate$names
-    workspace <- add_gate(workspace, gate = gate)
+    entries <- add_gate(entries, gate = gate)
   } else {
     names <- name
-    workspace <- add_gate(workspace, name, gate)
+    entries <- add_gate(entries, name, gate)
   }
   for (n in names) {
-    if (!n %in% workspace$populations$population) {
-      workspace <- add_population(workspace, n, c(path_steps(steps), n))
+    if (!n %in% entries$populations$population) {
+      entries <- add_population(entries, n, c(path_steps(steps), n))
     }
   }
-  workspace
+  entries
 }
 
 # Path steps as strings with "!" for NOT, for add_population().
@@ -252,22 +252,22 @@ path_steps <- function(steps) {
 }
 
 # Remove a gate (or quadrant set) and every population that uses it.
-delete_gate <- function(workspace, gate) {
-  members <- workspace$gates$gate[workspace$gates$gate_set == workspace$gates$gate_set[workspace$gates$gate == gate]]
-  pops <- unique(workspace$populations$population[workspace$populations$gate %in% members])
+delete_gate <- function(entries, gate) {
+  members <- entries$gates$gate[entries$gates$gate_set == entries$gates$gate_set[entries$gates$gate == gate]]
+  pops <- unique(entries$populations$population[entries$populations$gate %in% members])
   if (length(pops) > 0) {
-    workspace <- remove_population(workspace, pops)
+    entries <- remove_population(entries, pops)
   }
-  remove_gate(workspace, members)
+  remove_gate(entries, members)
 }
 
 # Save and delete dialogs -----------------------------------------------------------
 
 # Gates on this plot that a drawn gate of `type` can replace: same type and
 # channels, following the parent. Quadrant sets are named by their first gate.
-replaceable_gates <- function(workspace, parent, x, y, type) {
-  gates <- editable_gates(workspace, parent, x, y)
-  types <- workspace$gates$type[match(gates, workspace$gates$gate)]
+replaceable_gates <- function(entries, parent, x, y, type) {
+  gates <- editable_gates(entries, parent, x, y)
+  types <- entries$gates$type[match(gates, entries$gates$gate)]
   gates[types == type]
 }
 
@@ -300,7 +300,7 @@ parent_population <- function(parent) {
 # gate, the label's lines, its position in display units ("Inf" / "-Inf" for
 # a panel edge), and how the label is anchored there. The labels themselves
 # are drawn by R, in the plot.
-gate_label_info <- function(workspace, drawn, plot, transforms, histogram) {
+gate_label_info <- function(entries, drawn, plot, transforms, histogram) {
   if (nrow(drawn) == 0) {
     return(list())
   }
@@ -308,7 +308,7 @@ gate_label_info <- function(workspace, drawn, plot, transforms, histogram) {
   x_limits <- plot$tidyplot$limits_x
   y_limits <- if (histogram) c(0, histogram_gate_top) else plot$tidyplot$limits_y
   y_tr <- if (histogram) linear_transform() else transforms$y
-  pos <- gate_label_positions(workspace, drawn, transforms$x, y_tr, x_limits, y_limits)
+  pos <- gate_label_positions(entries, drawn, transforms$x, y_tr, x_limits, y_limits)
   lapply(seq_len(nrow(pos)), function(k) {
     gate <- pos$gate[k]
     m <- d[[member_column(gate)]]
@@ -387,8 +387,8 @@ axis_map <- function(gate_transform, plot_transform, range, n = 257) {
 # `swapped`: the gate was drawn with x and y the other way round from the
 # plot. Everything the browser gets is in the plot's order (the gate's y on
 # the plot's x), and proposal_gate() swaps it back.
-edit_start <- function(workspace, gate, sample, transforms, ranges, swapped = FALSE) {
-  def <- gate_definition(workspace, gate, sample %||% NA_character_)
+edit_start <- function(entries, gate, sample, transforms, ranges, swapped = FALSE) {
+  def <- gate_definition(entries, gate, sample %||% NA_character_)
   row <- def$row
   v <- def$vertices
   interval <- row$type == "interval"
@@ -506,9 +506,9 @@ proposal_gate <- function(proposal, x, y, transforms, ranges, editing = NULL) {
 }
 
 # Populations that use a gate (or any gate of its quadrant set).
-populations_using <- function(workspace, gate) {
-  members <- workspace$gates$gate[workspace$gates$gate_set == workspace$gates$gate_set[workspace$gates$gate == gate]]
-  unique(workspace$populations$population[workspace$populations$gate %in% members])
+populations_using <- function(entries, gate) {
+  members <- entries$gates$gate[entries$gates$gate_set == entries$gates$gate_set[entries$gates$gate == gate]]
+  unique(entries$populations$population[entries$populations$gate %in% members])
 }
 
 # Saved gates in the gadget's large plot: thicker outlines (and halos) than
@@ -533,7 +533,7 @@ emphasize_gates <- function(plot, linewidth = 0.9) {
 # The browser's part of the gadget. It only helps to point: it draws and edits
 # a proposed gate over the plot (dashed, in the colour of saved gates, with handles), and sends the points
 # to R when the gate is saved. R checks them (proposal_gate()), stores the
-# gate and draws it; the browser never changes the workspace, and every number
+# gate and draws it; the browser never changes the entries, and every number
 # shown comes from R. Positions are in display units of the plot, mapped to
 # pixels with Shiny's description of the plot ('shiny:value' event).
 #
@@ -1042,7 +1042,7 @@ select_with_empty <- function(id, label, choices, selected = NULL) {
                         options = list(allowEmptyOption = TRUE, placeholder = empty_label))
 }
 
-gadget_app <- function(data, workspace, max_events, tab = "gating", controls = NULL) {
+gadget_app <- function(data, entries, max_events, tab = "gating", controls = NULL) {
   channels <- vctrs::vec_data(data$events)[[1]]$channels$name
   samples <- sample_names(data)
   meta_columns <- setdiff(names(data), c("events", "filepath"))
@@ -1096,7 +1096,7 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
           style = "padding-right: 14px; overflow-y: auto; height: 100%; font-size: 90%;",
           heading("Population"),
           inline_select(
-            "parent", NULL, select_with_empty("parent", NULL, choices = parent_choices(workspace)),
+            "parent", NULL, select_with_empty("parent", NULL, choices = parent_choices(entries)),
             shiny::actionButton("parent_up", "\u2191", class = "tc-tool", title = "Go up one level")
           ),
           shiny::hr(),
@@ -1140,7 +1140,7 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
             shiny::plotOutput("panels", height = "calc(100vh - 170px)", click = "panels_click")
           )
         ),
-        # Right: what to do with it (workspace)
+        # Right: what to do with it (entries)
         shiny::div(
           style = "padding-left: 14px; overflow-y: auto; height: 100%; font-size: 90%;",
           heading("Gate"),
@@ -1165,7 +1165,7 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
 
   server <- function(input, output, session) {
     state <- shiny::reactiveValues(
-      workspace = workspace,
+      entries = entries,
       # The gate being edited (edit_start()), and the checked gate waiting in
       # the save dialog (proposal_gate()).
       editing = NULL,
@@ -1204,14 +1204,14 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
       ))
       y <- if (histogram()) NULL else rlang::sym(input$y)
       rlang::inject(plot_events(
-        new_cyto_tbl(d, state$workspace), !!rlang::sym(input$x), !!y,
+        new_cyto_tbl(d, state$entries), !!rlang::sym(input$x), !!y,
         population = if (identical(input$parent, "")) NULL else input$parent,
         max_events = max_events,
         style = input$style %||% event_styles[1], ...
       ))
     }
 
-    # Plots depend on the workspace, view and channels, not on drawing, which
+    # Plots depend on the entries, view and channels, not on drawing, which
     # happens in the browser.
     main_plot <- shiny::reactive(events_plot(view_data()))
 
@@ -1227,8 +1227,8 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
     label_info <- shiny::reactive({
       p <- main_plot()
       steps <- parse_parent(input$parent)
-      drawn <- gates_for_plot(state$workspace, steps, input$x, if (histogram()) NULL else input$y)
-      gate_label_info(state$workspace, drawn, p, transforms(), histogram())
+      drawn <- gates_for_plot(state$entries, steps, input$x, if (histogram()) NULL else input$y)
+      gate_label_info(state$entries, drawn, p, transforms(), histogram())
     })
     shiny::observe({
       session$sendCustomMessage("tc_labels", list(labels = label_info()))
@@ -1243,7 +1243,7 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
     # drawing. Other changes, such as the display style, keep it.
     last_view <- NULL
     shiny::observe({
-      ch <- state$workspace$channels
+      ch <- state$entries$channels
       key <- list(input$parent, input$x, input$y, input$view, ch[ch$channel %in% c(input$x, input$y), ])
       if (!identical(key, last_view)) {
         last_view <<- key
@@ -1258,7 +1258,7 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
     })
 
     # Gates on this plot: those that can be replaced, edited or deleted.
-    on_plot <- shiny::reactive(editable_gates(state$workspace, input$parent, input$x, input$y))
+    on_plot <- shiny::reactive(editable_gates(state$entries, input$parent, input$x, input$y))
 
     output$main <- shiny::renderPlot({
       p <- theme_cyto(main_plot(), fontsize = 11) |> tidyplots::adjust_size(NA, NA)
@@ -1303,7 +1303,7 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
     # one is).
     show_save_dialog <- function(proposal) {
       gate <- proposal$gate
-      matching <- replaceable_gates(state$workspace, input$parent, input$x, input$y, gate$type)
+      matching <- replaceable_gates(state$entries, input$parent, input$x, input$y, gate$type)
       # An edited gate is always offered, also one drawn on swapped axes.
       if (!is.null(proposal$edit)) matching <- union(proposal$edit, matching)
       defaults <- if (!is.null(proposal$edit) && proposal$edit %in% matching) {
@@ -1366,7 +1366,7 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
       sample <- if (replace && identical(input$save_scope, "sample")) view_sample() else NULL
       result <- rlang::try_fetch(
         commit_gate(
-          state$workspace, gate, input$parent,
+          state$entries, gate, input$parent,
           name = if (replace) NULL else trimws(input$save_name %||% ""),
           edit = if (replace) input$save_replace else NULL,
           sample = sample
@@ -1378,7 +1378,7 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
         return()
       }
       shiny::removeModal()
-      state$workspace <- result
+      state$entries <- result
       state$pending <- NULL
       shiny::updateSelectInput(session, "parent", choices = parent_choices(result, state$keep), selected = input$parent)
       notify(if (replace) {
@@ -1392,12 +1392,12 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
     # Delete (from a gate's label): a dialog confirming which gate goes, with
     # the populations that go with it. A quadrant gate goes as a set of four.
     show_delete_dialog <- function(gate) {
-      set <- state$workspace$gates$gate_set[state$workspace$gates$gate == gate]
+      set <- state$entries$gates$gate_set[state$entries$gates$gate == gate]
       if (length(set) != 1) {
         return()
       }
-      members <- state$workspace$gates$gate[state$workspace$gates$gate_set == set]
-      pops <- populations_using(state$workspace, set)
+      members <- state$entries$gates$gate[state$entries$gates$gate_set == set]
+      pops <- populations_using(state$entries, set)
       state$deleting <- set
       shiny::showModal(shiny::modalDialog(
         title = "Delete gate",
@@ -1424,20 +1424,20 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
     shiny::observeEvent(input$label_action, {
       act <- input$label_action
       gate <- act$gate
-      set <- state$workspace$gates$gate_set[state$workspace$gates$gate == gate]
+      set <- state$entries$gates$gate_set[state$entries$gates$gate == gate]
       if (identical(act$action, "delete")) {
         show_delete_dialog(gate)
         return()
       }
       if (identical(act$action, "edit")) {
-        drawn <- gates_for_plot(state$workspace, parse_parent(input$parent), input$x,
+        drawn <- gates_for_plot(state$entries, parse_parent(input$parent), input$x,
                                 if (histogram()) NULL else input$y)
         shown <- drawn[drawn$gate_set %in% set, , drop = FALSE]
         if (length(set) != 1 || nrow(shown) == 0) {
           notify(paste0(gate, " isn't drawn on this plot."), "warning")
           return()
         }
-        info <- edit_start(state$workspace, set, view_sample(), transforms(), ranges(),
+        info <- edit_start(state$entries, set, view_sample(), transforms(), ranges(),
                            swapped = shown$swapped[1])
         state$editing <- info
         shiny::updateSelectInput(session, "type", selected = info$type)
@@ -1449,7 +1449,7 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
         return()
       }
       target <- child_population(input$parent, gate)
-      if (!target %in% parent_choices(state$workspace, state$keep)) {
+      if (!target %in% parent_choices(state$entries, state$keep)) {
         notify(paste0(gate, " is not part of a population yet, so it can't be shown."), "warning")
         return()
       }
@@ -1463,20 +1463,20 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
     shiny::observeEvent(input$delete_confirm, {
       deleted <- state$deleting
       shiny::removeModal()
-      if (is.null(deleted) || !deleted %in% state$workspace$gates$gate_set) {
+      if (is.null(deleted) || !deleted %in% state$entries$gates$gate_set) {
         return()
       }
       state$deleting <- NULL
-      state$workspace <- delete_gate(state$workspace, deleted)
+      state$entries <- delete_gate(state$entries, deleted)
       # The population shown stays, even if no population passes through it now.
       state$keep <- union(state$keep, input$parent)
-      shiny::updateSelectInput(session, "parent", choices = parent_choices(state$workspace, state$keep),
+      shiny::updateSelectInput(session, "parent", choices = parent_choices(state$entries, state$keep),
                                selected = input$parent)
       clear_drawing()
       notify(paste0("Deleted ", deleted, " and the populations using it."))
     })
 
-    # Axes: the channel settings of the workspace, shared with plot_events(). The
+    # Axes: the channel settings of the entries, shared with plot_events(). The
     # scale follows the channel type (linear for scatter and time,
     # biexponential otherwise). Biexponential axes have a slider for w; the
     # axis range (decades) is set in R, see adjust_channel().
@@ -1487,7 +1487,7 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
       settings <- shiny::reactive({
         ch <- channel()
         shiny::req(ch, ch != "")
-        channel_settings(state$workspace, ch)
+        channel_settings(state$entries, ch)
       })
 
       # Only biexponential axes have something to adjust: the width of the
@@ -1496,7 +1496,7 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
       shiny::observe({
         ch <- channel()
         adjustable <- !is.null(ch) && !identical(ch, "") &&
-          identical(channel_settings(state$workspace, ch)$type, "logicle")
+          identical(channel_settings(state$entries, ch)$type, "logicle")
         session$sendCustomMessage("tc_adjustable", list(axis = axis, adjustable = adjustable))
       })
       shiny::observe(shiny::outputOptions(output, paste0(axis, "_axis"), suspendWhenHidden = FALSE))
@@ -1523,7 +1523,7 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
         ch <- channel()
         result <- rlang::try_fetch(
           adjust_channel(
-            state$workspace, !!ch,
+            state$entries, !!ch,
             transform = if (is.null(transform)) NULL else transform(),
             decades = decades
           ),
@@ -1534,8 +1534,8 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
           return()
         }
         # A new axis also starts a new drawing (see the observer above).
-        if (!identical(result$channels, state$workspace$channels)) {
-          state$workspace <- result
+        if (!identical(result$channels, state$entries$channels)) {
+          state$entries <- result
         }
       }
 
@@ -1552,11 +1552,11 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
 
       shiny::observeEvent(input[[ctrl("reset")]], ignoreInit = TRUE, {
         s <- settings()
-        apply_settings(transform = function() default_channel_transform("logicle", s$t, compensate(data, state$workspace), channel(), max_events))
+        apply_settings(transform = function() default_channel_transform("logicle", s$t, compensate(data, state$entries), channel(), max_events))
       })
     })
 
-    shiny::observeEvent(input$done, shiny::stopApp(state$workspace))
+    shiny::observeEvent(input$done, shiny::stopApp(state$entries))
     shiny::observeEvent(input$cancel, shiny::stopApp(NULL))
   }
 
@@ -1565,10 +1565,10 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
 
 # Settings of a channel for the axis controls: transform type, its parameter
 # (w or cofactor) with a label, top of scale and decades.
-channel_settings <- function(workspace, channel) {
-  row <- workspace$channels[workspace$channels$channel == channel, , drop = FALSE]
+channel_settings <- function(entries, channel) {
+  row <- entries$channels[entries$channels$channel == channel, , drop = FALSE]
   if (nrow(row) != 1) {
-    row <- channel_transform(workspace, channel)$workspace$channels
+    row <- channel_transform(entries, channel)$entries$channels
     row <- row[row$channel == channel, , drop = FALSE]
   }
   type <- row$transform

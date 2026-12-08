@@ -1,18 +1,18 @@
 # Compensation --------------------------------------------------------------------------
 #
-# A workspace holds one spillover matrix, applied to every sample, as a sparse
+# The entries hold one spillover matrix, applied to every sample, as a sparse
 # long table keyed by detector (`from` -> `to`, row i, column j: the spill of
 # the dye of detector i into detector j): only the values that are not 0 off
 # the diagonal; missing pairs are 0, the diagonal is 1. Events are compensated
 # with `raw %*% solve(spillover)` over the detectors the table names, whenever
-# they are read. Without a workspace, each file's own matrix is used, the
+# they are read. Without entries, each file's own matrix is used, the
 # default before anything is decided (like the estimated transforms).
 
 empty_spillover <- function() {
   tibble::tibble(from = character(), to = character(), value = numeric())
 }
 
-# A spillover matrix as the workspace table (the values that are not 0 off
+# A spillover matrix as the entries table (the values that are not 0 off
 # the diagonal, row by row), and back: the matrix over the detectors the table
 # names, or NULL for an empty table (no compensation).
 spillover_table <- function(m) {
@@ -28,8 +28,8 @@ spillover_table <- function(m) {
   sp[sp$from != sp$to & sp$value != 0, , drop = FALSE]
 }
 
-spillover_matrix <- function(workspace) {
-  sp <- workspace$spillover
+spillover_matrix <- function(entries) {
+  sp <- entries$spillover
   if (is.null(sp) || nrow(sp) == 0) {
     return(NULL)
   }
@@ -85,7 +85,7 @@ check_spillover <- function(m, arg = "spillover", call = rlang::caller_env()) {
   m
 }
 
-# The table of a workspace: pairs of two different detectors, each once, with
+# The spillover table of the entries: pairs of two different detectors, each once, with
 # finite values, forming an invertible matrix.
 validate_spillover_table <- function(sp, problem) {
   if (nrow(sp) == 0) {
@@ -138,20 +138,20 @@ start_spillover <- function(samples, spillover = NULL, call = rlang::caller_env(
   files[[1]]
 }
 
-# Samples with their events compensated as the workspace says. Without a
-# workspace, each file's own matrix stays in use.
-compensate <- function(data, workspace, call = rlang::caller_env()) {
-  if (is.null(workspace)) {
+# Samples with their events compensated as the entries says. Without a
+# entries, each file's own matrix stays in use.
+compensate <- function(data, entries, call = rlang::caller_env()) {
+  if (is.null(entries)) {
     return(data)
   }
-  m <- spillover_matrix(workspace)
+  m <- spillover_matrix(entries)
   recs <- lapply(vctrs::vec_data(data$events), function(e) {
     if (!is.null(m)) {
       missing <- setdiff(colnames(m), e$layout$detector)
       if (length(missing) > 0) {
         cli::cli_abort(
           c(
-            "{cli::qty(missing)}The workspace's spillover matrix names detector{?s} {.val {missing}} that {.file {basename(e$path)}} doesn't have.",
+            "{cli::qty(missing)}The data's spillover matrix names detector{?s} {.val {missing}} that {.file {basename(e$path)}} doesn't have.",
             "i" = "Compensation is per detector; see {.fn get_spillover} and {.fn adjust_compensation}."
           ),
           call = call
@@ -220,15 +220,15 @@ compensate <- function(data, workspace, call = rlang::caller_env()) {
 #' }
 #' @export
 adjust_compensation <- function(x, spillover) {
-  samples <- if (is_workspace(x)) NULL else check_samples(x)
+  samples <- if (is_entries(x)) NULL else check_samples(x)
   if (is.null(samples) && rlang::is_string(spillover) && spillover != "none") {
     cli::cli_abort("{.val {spillover}} needs the samples, to read the matrix from their files.")
   }
   if (!is.null(samples) && is.matrix(spillover)) {
     compensate(samples, list(spillover = spillover_table(check_spillover(spillover))))
   }
-  update_workspace(x, function(workspace) {
-    set_spillover_start(workspace, samples, spillover)
+  update_entries(x, function(entries) {
+    set_spillover_start(entries, samples, spillover)
   })
 }
 
@@ -237,7 +237,7 @@ adjust_compensation <- function(x, spillover) {
 adjust_spillover <- function(x, from, to, value) {
   from <- rlang::as_string(rlang::ensym(from))
   to <- rlang::as_string(rlang::ensym(to))
-  if (!is_workspace(x)) {
+  if (!is_entries(x)) {
     channels <- vctrs::vec_data(check_samples(x)$events)[[1]]$channels
     detector <- function(key) {
       i <- channel_index(channels, key)
@@ -255,9 +255,9 @@ adjust_spillover <- function(x, from, to, value) {
   if (from == to) {
     cli::cli_abort("The diagonal of a spillover matrix is always 1; choose two different detectors.")
   }
-  update_workspace(x, function(workspace) {
-    workspace <- check_workspace_arg(workspace)
-    sp <- workspace$spillover
+  update_entries(x, function(entries) {
+    entries <- check_entries_arg(entries)
+    sp <- entries$spillover
     sp <- sp[!(sp$from == from & sp$to == to), , drop = FALSE]
     if (value != 0) {
       sp <- vctrs::vec_rbind(sp, tibble::tibble(from = from, to = to, value = value))
@@ -266,16 +266,16 @@ adjust_spillover <- function(x, from, to, value) {
     if (!is.null(m)) {
       check_spillover(m, arg = "value")
     }
-    workspace$spillover <- sp
-    workspace
+    entries$spillover <- sp
+    entries
   })
 }
 
 #' @rdname adjust_compensation
 #' @export
 get_spillover <- function(x) {
-  workspace <- if (is_workspace(x)) x else resolve_workspace(check_samples(x))
-  spillover_matrix(workspace)
+  entries <- if (is_entries(x)) x else resolve_entries(check_samples(x))
+  spillover_matrix(entries)
 }
 
 #' @rdname adjust_compensation

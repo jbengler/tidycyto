@@ -1,4 +1,54 @@
-url: ~
+url: https://jbengler.github.io/tidycyto/
 template:
   bootstrap: 5
 
+authors:
+  Jan Broder Engler:
+    href: https://github.com/jbengler
+
+figures:
+  dpi: 200
+
+reference:
+- title: Read samples
+- contents:
+  - read_fcs
+  - get_channels
+  - clear_cache
+- title: Data
+  desc: >
+    Samples together with what is decided by hand: compensation, channel
+    settings, gates and populations. Draw them with the mouse in
+    `cyto_gadget()`, which prints the code.
+- contents:
+  - cyto_data
+  - cyto_gadget
+  - check_data
+- title: Gates and populations
+- contents:
+  - add_gate
+  - gates
+  - add_population
+- title: Compensation
+- contents:
+  - adjust_compensation
+  - compute_spillover
+- title: Channels and transforms
+- contents:
+  - adjust_channel
+  - transform_logicle
+  - estimate_logicle
+  - decades
+- title: Results
+- contents:
+  - get_frequencies
+  - get_mfi
+  - get_events
+  - is_events
+- title: Plots
+- contents:
+  - plot_events
+  - plot_gating_scheme
+  - plot_compensation
+  - theme_cyto
+  - colors_pseudocolor

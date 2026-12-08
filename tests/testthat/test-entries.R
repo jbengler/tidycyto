@@ -1,7 +1,7 @@
 square <- data.frame(x = c(0, 100, 100, 0), y = c(0, 0, 100, 100))
 
-example_workspace <- function() {
-  new_workspace() |>
+example_entries <- function() {
+  new_entries() |>
     add_gate("Cells", gate_polygon(FSC_A, SSC_A, square)) |>
     add_gate("CD3+", gate_interval(CD3, min = 1000)) |>
     add_gate(gate = gate_quadrant(CD4, Foxp3, center = c(5000, 800))) |>
@@ -38,8 +38,8 @@ test_that("gate constructors validate input", {
 })
 
 test_that("gates and populations build tidy tables", {
-  g <- example_workspace()
-  expect_true(is_workspace(g))
+  g <- example_entries()
+  expect_true(is_entries(g))
   expect_equal(g$gates$gate, c("Cells", "CD3+", "CD4+Foxp3+", "CD4-Foxp3+", "CD4-Foxp3-", "CD4+Foxp3-"))
   expect_equal(unique(g$gates$gate_set[g$gates$type == "quadrant"]), "CD4+Foxp3+")
   expect_equal(g$gates$quadrant[3:6], c("x+y+", "x-y+", "x-y-", "x+y-"))
@@ -55,14 +55,14 @@ test_that("gates and populations build tidy tables", {
   expect_equal(g$populations$gate[g$populations$population == "Tconv"], c("Cells", "CD3+", "CD4+Foxp3-"))
 })
 
-test_that("channel transforms come from the workspace or defaults", {
-  g <- example_workspace()
+test_that("channel transforms come from the entries or defaults", {
+  g <- example_entries()
   expect_equal(g$channels$transform[g$channels$channel == "FSC_A"], "linear")
   expect_equal(g$channels$transform[g$channels$channel == "CD4"], "logicle")
   expect_equal(g$gates$x_transform[g$gates$gate == "Cells"], "linear")
   expect_equal(g$gates$y_transform[g$gates$gate == "CD3+"], NA_character_)
 
-  w1 <- new_workspace() |> add_gate("A", gate_interval(CD4, min = 1, x_transform = transform_logicle(w = 1)))
+  w1 <- new_entries() |> add_gate("A", gate_interval(CD4, min = 1, x_transform = transform_logicle(w = 1)))
   expect_equal(w1$gates$x_w, 1)
   expect_equal(w1$channels$w, 1)
   w2 <- add_gate(w1, "B", gate_interval(CD4, min = 2))
@@ -73,10 +73,10 @@ test_that("channel transforms come from the workspace or defaults", {
   expect_equal(tr$transform(1000), transform_logicle(w = 1)$transform(1000))
 })
 
-test_that("new_workspace estimates channel transforms from samples", {
+test_that("new_entries estimates channel transforms from samples", {
   dir <- withr_local_dir()
   write_test_fcs(file.path(dir, "a.fcs"), test_matrix(), markers = c(NA, NA, "CD4", "CD8", NA))
-  g <- new_workspace(read_fcs(dir))
+  g <- new_entries(read_fcs(dir))
   expect_equal(g$channels$channel, c("FSC_A", "SSC_A", "CD4", "CD8", "Time"))
   expect_equal(g$channels$transform, c("linear", "linear", "logicle", "logicle", "linear"))
   expect_true(g$channels$w[3] > 0)
@@ -84,7 +84,7 @@ test_that("new_workspace estimates channel transforms from samples", {
 })
 
 test_that("adding, adjusting and removing gates and populations", {
-  g <- example_workspace()
+  g <- example_entries()
   expect_error(add_gate(g, "Cells", gate_interval(CD4, min = 1)), "already exist")
   expect_error(add_gate(g, "a > b", gate_interval(CD4, min = 1)), "can't contain")
   expect_error(add_gate(g, gate = gate_interval(CD4, min = 1)), "single, non-empty")
@@ -120,17 +120,17 @@ test_that("adding, adjusting and removing gates and populations", {
   expect_error(remove_population(g, "Nope"), "Can't find population")
 })
 
-test_that("workspace prints as a tree", {
-  out <- cli::ansi_strip(capture.output(print(example_workspace())))
+test_that("entries print as a tree", {
+  out <- cli::ansi_strip(capture.output(print(example_entries())))
   expect_match(out[1], "6 gates, 3 populations")
   expect_true(any(grepl("CD4+Foxp3+  [Tregs]", out, fixed = TRUE)))
   expect_true(any(grepl("!CD3+  [Not CD3]", out, fixed = TRUE)))
   expect_true(any(grepl("Gates:", out, fixed = TRUE)))
-  expect_match(format(new_workspace()), "0 gates")
+  expect_match(format(new_entries()), "0 gates")
 })
 
-test_that("a workspace round-trips exactly through its code", {
-  g <- example_workspace() |>
+test_that("entries round-trip exactly through its code", {
+  g <- example_entries() |>
     add_gate("Odd", gate_polygon(CD8, CD25, data.frame(x = c(pi, 1 / 3, 1e5 / 7), y = c(-1 / 7, 2, 3)))) |>
     adjust_gate("CD3+", gate_interval(CD3, min = 1234.5678), sample = "sample, with comma") |>
     adjust_channel(CD4, decades = c(2, 5))
@@ -146,18 +146,18 @@ test_that("numbers in the code read back exactly", {
   expect_identical(vapply(finite, function(v) eval(parse(text = code_number(v))), numeric(1)), finite)
 })
 
-test_that("validate_workspace catches inconsistent tables", {
-  g <- example_workspace()
+test_that("validate_entries catches inconsistent tables", {
+  g <- example_entries()
   bad <- g
   bad$populations$gate[1] <- "Nope"
-  expect_error(validate_workspace(bad), "unknown gates")
+  expect_error(validate_entries(bad), "unknown gates")
   bad <- g
   bad$vertices <- bad$vertices[bad$vertices$gate != "Cells", ]
-  expect_error(validate_workspace(bad), "without default vertices")
+  expect_error(validate_entries(bad), "without default vertices")
 })
 
 test_that("adjust_channel sets transforms and decades for the experiment", {
-  g <- example_workspace()
+  g <- example_entries()
   a <- adjust_channel(g, CD4, transform = transform_logicle(w = 1.5), decades = c(2, 5))
   row <- a$channels[a$channels$channel == "CD4", ]
   expect_equal(row$w, 1.5)
@@ -177,7 +177,7 @@ test_that("adjust_channel sets transforms and decades for the experiment", {
 })
 
 test_that("adjust_channel(w =) is shorthand for a logicle width", {
-  g <- adjust_channel(example_workspace(), CD4, transform = transform_logicle(t = 1e5, w = 0.5, m = 4))
+  g <- adjust_channel(example_entries(), CD4, transform = transform_logicle(t = 1e5, w = 0.5, m = 4))
   a <- adjust_channel(g, CD4, w = 0.8, decades = c(1, 4))
   row <- a$channels[a$channels$channel == "CD4", ]
   # The width changes; the other logicle parameters stay.
@@ -189,7 +189,7 @@ test_that("adjust_channel(w =) is shorthand for a logicle width", {
   expect_equal(c(row$transform, row$w), c("logicle", "0.7"))
   expect_equal(row$t, 262144)
   # A new channel gets it too.
-  new <- adjust_channel(new_workspace(), CD25, w = 0.6)
+  new <- adjust_channel(new_entries(), CD25, w = 0.6)
   expect_equal(new$channels$w[new$channels$channel == "CD25"], 0.6)
   expect_error(adjust_channel(g, CD4, transform = "linear", w = 1), "not both")
   expect_error(adjust_channel(g, CD4, w = "a"), "single number")

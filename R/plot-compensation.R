@@ -31,7 +31,7 @@
 plot_compensation <- function(data, channels = NULL, size = 30, max_events = 5000, ...) {
   rlang::check_installed("tidylayouts", reason = "to arrange the plots.")
   data <- check_samples(data)
-  workspace <- resolve_workspace(data, required = FALSE)
+  entries <- resolve_entries(data, required = FALSE)
   info <- vctrs::vec_data(data$events)[[1]]$channels
   if (is.null(channels)) {
     channels <- info$name[info$type == "fluorescence"]

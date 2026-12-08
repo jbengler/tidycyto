@@ -5,6 +5,7 @@
 
 <!-- badges: start -->
 
+[![R-CMD-check](https://github.com/jbengler/tidycyto/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/jbengler/tidycyto/actions/workflows/R-CMD-check.yaml)
 [![Lifecycle:
 experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
 <!-- badges: end -->
@@ -50,21 +51,21 @@ library(dplyr)
 
 samples <- read_fcs("demo_files", keywords = "TUBE NAME")
 samples
-#> # Cytometry samples: 12 x 8
+#> # Cytometry samples: 12 × 8
 #>    sample                         events n_events n_channels cytometer date       tube_name filepath
 #>    <chr>                        <events>    <int>      <int> <chr>     <date>     <chr>     <chr>   
-#>  1 Exp002-iLN-Foxp3_iLN-C0~ 141,722 x 14   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~
-#>  2 Exp002-iLN-Foxp3_iLN-C0~  86,268 x 14    86268         14 LSRII     2017-11-10 iLN-C02   demo_fi~
-#>  3 Exp002-iLN-Foxp3_iLN-C0~  60,381 x 14    60381         14 LSRII     2017-11-10 iLN-C03   demo_fi~
-#>  4 Exp002-iLN-Foxp3_iLN-C0~  83,091 x 14    83091         14 LSRII     2017-11-10 iLN-C04   demo_fi~
-#>  5 Exp002-iLN-Foxp3_iLN-C0~  78,343 x 14    78343         14 LSRII     2017-11-10 iLN-C05   demo_fi~
-#>  6 Exp002-iLN-Foxp3_iLN-C0~  68,814 x 14    68814         14 LSRII     2017-11-10 iLN-C06   demo_fi~
-#>  7 Exp002-iLN-Foxp3_iLN-M0~  82,548 x 14    82548         14 LSRII     2017-11-10 iLN-M01   demo_fi~
-#>  8 Exp002-iLN-Foxp3_iLN-M0~  91,606 x 14    91606         14 LSRII     2017-11-10 iLN-M02   demo_fi~
-#>  9 Exp002-iLN-Foxp3_iLN-M0~  86,947 x 14    86947         14 LSRII     2017-11-10 iLN-M03   demo_fi~
-#> 10 Exp002-iLN-Foxp3_iLN-M0~  70,610 x 14    70610         14 LSRII     2017-11-10 iLN-M04   demo_fi~
-#> 11 Exp002-iLN-Foxp3_iLN-M0~  70,027 x 14    70027         14 LSRII     2017-11-10 iLN-M05   demo_fi~
-#> 12 Exp002-iLN-Foxp3_iLN-M0~  75,284 x 14    75284         14 LSRII     2017-11-10 iLN-M06   demo_fi~
+#>  1 Exp002-iLN-Foxp3_iLN-C0… 141,722 × 14   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi…
+#>  2 Exp002-iLN-Foxp3_iLN-C0…  86,268 × 14    86268         14 LSRII     2017-11-10 iLN-C02   demo_fi…
+#>  3 Exp002-iLN-Foxp3_iLN-C0…  60,381 × 14    60381         14 LSRII     2017-11-10 iLN-C03   demo_fi…
+#>  4 Exp002-iLN-Foxp3_iLN-C0…  83,091 × 14    83091         14 LSRII     2017-11-10 iLN-C04   demo_fi…
+#>  5 Exp002-iLN-Foxp3_iLN-C0…  78,343 × 14    78343         14 LSRII     2017-11-10 iLN-C05   demo_fi…
+#>  6 Exp002-iLN-Foxp3_iLN-C0…  68,814 × 14    68814         14 LSRII     2017-11-10 iLN-C06   demo_fi…
+#>  7 Exp002-iLN-Foxp3_iLN-M0…  82,548 × 14    82548         14 LSRII     2017-11-10 iLN-M01   demo_fi…
+#>  8 Exp002-iLN-Foxp3_iLN-M0…  91,606 × 14    91606         14 LSRII     2017-11-10 iLN-M02   demo_fi…
+#>  9 Exp002-iLN-Foxp3_iLN-M0…  86,947 × 14    86947         14 LSRII     2017-11-10 iLN-M03   demo_fi…
+#> 10 Exp002-iLN-Foxp3_iLN-M0…  70,610 × 14    70610         14 LSRII     2017-11-10 iLN-M04   demo_fi…
+#> 11 Exp002-iLN-Foxp3_iLN-M0…  70,027 × 14    70027         14 LSRII     2017-11-10 iLN-M05   demo_fi…
+#> 12 Exp002-iLN-Foxp3_iLN-M0…  75,284 × 14    75284         14 LSRII     2017-11-10 iLN-M06   demo_fi…
 ```
 
 ## The data model
@@ -89,7 +90,7 @@ too.
 samples |>
   filter(row_number() == 1) |>
   get_channels()
-#> # A tibble: 14 x 8
+#> # A tibble: 14 × 8
 #>    sample                       index name  marker detector          type          range compensated
 #>    <chr>                        <int> <chr> <chr>  <chr>             <chr>         <dbl> <lgl>      
 #>  1 Exp002-iLN-Foxp3_iLN-C01_004     1 FSC_A <NA>   FSC-A             scatter      262144 FALSE      
@@ -124,7 +125,7 @@ samples <- samples |>
 
 samples |>
   select(sample, tube_name, group, replicate, n_events)
-#> # A tibble: 12 x 5
+#> # A tibble: 12 × 5
 #>    sample                       tube_name group replicate n_events
 #>    <chr>                        <chr>     <chr>     <int>    <int>
 #>  1 Exp002-iLN-Foxp3_iLN-C01_004 iLN-C01   C             1   141722
@@ -323,29 +324,29 @@ workspace <-
   add_population("Tconv", "Cells > Live > CD4+Foxp3-")
 
 workspace
-#> # Cytometry data: 12 x 10
+#> # Cytometry data: 12 × 10
 #> # Gates:          6 gates, 2 populations
 #> # Compensation:   not compensated
 #>    sample         events n_events n_channels cytometer date       tube_name filepath group replicate
 #>    <chr>        <events>    <int>      <int> <chr>     <date>     <chr>     <chr>    <chr>     <int>
-#>  1 Exp002-~ 141,722 x 14   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1
-#>  2 Exp002-~  86,268 x 14    86268         14 LSRII     2017-11-10 iLN-C02   demo_fi~ C             2
-#>  3 Exp002-~  60,381 x 14    60381         14 LSRII     2017-11-10 iLN-C03   demo_fi~ C             3
-#>  4 Exp002-~  83,091 x 14    83091         14 LSRII     2017-11-10 iLN-C04   demo_fi~ C             4
-#>  5 Exp002-~  78,343 x 14    78343         14 LSRII     2017-11-10 iLN-C05   demo_fi~ C             5
-#>  6 Exp002-~  68,814 x 14    68814         14 LSRII     2017-11-10 iLN-C06   demo_fi~ C             6
-#>  7 Exp002-~  82,548 x 14    82548         14 LSRII     2017-11-10 iLN-M01   demo_fi~ M             1
-#>  8 Exp002-~  91,606 x 14    91606         14 LSRII     2017-11-10 iLN-M02   demo_fi~ M             2
-#>  9 Exp002-~  86,947 x 14    86947         14 LSRII     2017-11-10 iLN-M03   demo_fi~ M             3
-#> 10 Exp002-~  70,610 x 14    70610         14 LSRII     2017-11-10 iLN-M04   demo_fi~ M             4
-#> 11 Exp002-~  70,027 x 14    70027         14 LSRII     2017-11-10 iLN-M05   demo_fi~ M             5
-#> 12 Exp002-~  75,284 x 14    75284         14 LSRII     2017-11-10 iLN-M06   demo_fi~ M             6
+#>  1 Exp002-… 141,722 × 14   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1
+#>  2 Exp002-…  86,268 × 14    86268         14 LSRII     2017-11-10 iLN-C02   demo_fi… C             2
+#>  3 Exp002-…  60,381 × 14    60381         14 LSRII     2017-11-10 iLN-C03   demo_fi… C             3
+#>  4 Exp002-…  83,091 × 14    83091         14 LSRII     2017-11-10 iLN-C04   demo_fi… C             4
+#>  5 Exp002-…  78,343 × 14    78343         14 LSRII     2017-11-10 iLN-C05   demo_fi… C             5
+#>  6 Exp002-…  68,814 × 14    68814         14 LSRII     2017-11-10 iLN-C06   demo_fi… C             6
+#>  7 Exp002-…  82,548 × 14    82548         14 LSRII     2017-11-10 iLN-M01   demo_fi… M             1
+#>  8 Exp002-…  91,606 × 14    91606         14 LSRII     2017-11-10 iLN-M02   demo_fi… M             2
+#>  9 Exp002-…  86,947 × 14    86947         14 LSRII     2017-11-10 iLN-M03   demo_fi… M             3
+#> 10 Exp002-…  70,610 × 14    70610         14 LSRII     2017-11-10 iLN-M04   demo_fi… M             4
+#> 11 Exp002-…  70,027 × 14    70027         14 LSRII     2017-11-10 iLN-M05   demo_fi… M             5
+#> 12 Exp002-…  75,284 × 14    75284         14 LSRII     2017-11-10 iLN-M06   demo_fi… M             6
 #> 
 #> All events
-#> \-Cells
-#>   \-Live
-#>     +-CD4+Foxp3+  [Tregs]
-#>     \-CD4+Foxp3-  [Tconv]
+#> └─Cells
+#>   └─Live
+#>     ├─CD4+Foxp3+  [Tregs]
+#>     └─CD4+Foxp3-  [Tconv]
 ```
 
 The data is still a tibble of samples: dplyr verbs such as `filter()`,
@@ -578,7 +579,7 @@ get_frequencies(workspace_2)
 freq <- get_frequencies(workspace, of = "Cells > Live")
 freq |>
   select(sample, group, population, count, percent_of_parent, percent_of_reference)
-#> # A tibble: 24 x 6
+#> # A tibble: 24 × 6
 #>    sample                       group population count percent_of_parent percent_of_reference
 #>    <chr>                        <chr> <chr>      <int>             <dbl>                <dbl>
 #>  1 Exp002-iLN-Foxp3_iLN-C01_004 C     Tregs       4532              3.72                 3.72
@@ -591,7 +592,7 @@ freq |>
 #>  8 Exp002-iLN-Foxp3_iLN-C04_006 C     Tconv      25068             35.5                 35.5 
 #>  9 Exp002-iLN-Foxp3_iLN-C05_007 C     Tregs       3148              4.59                 4.59
 #> 10 Exp002-iLN-Foxp3_iLN-C05_007 C     Tconv      19103             27.9                 27.9 
-#> # i 14 more rows
+#> # ℹ 14 more rows
 ```
 
 ``` r
@@ -609,7 +610,7 @@ freq |>
 ``` r
 get_mfi(workspace, CD25, Ctla4, populations = c("Tregs", "Tconv")) |>
   select(sample, population, marker, value, count)
-#> # A tibble: 48 x 5
+#> # A tibble: 48 × 5
 #>    sample                       population marker value count
 #>    <chr>                        <chr>      <chr>  <dbl> <int>
 #>  1 Exp002-iLN-Foxp3_iLN-C01_004 Tregs      CD25   7826.  4532
@@ -622,7 +623,7 @@ get_mfi(workspace, CD25, Ctla4, populations = c("Tregs", "Tconv")) |>
 #>  8 Exp002-iLN-Foxp3_iLN-C02_003 Tconv      Ctla4   284  24914
 #>  9 Exp002-iLN-Foxp3_iLN-C03_005 Tregs      CD25   8207.  3168
 #> 10 Exp002-iLN-Foxp3_iLN-C03_005 Tregs      Ctla4  1162.  3168
-#> # i 38 more rows
+#> # ℹ 38 more rows
 ```
 
 `get_events(workspace, CD25, population = "Tregs")` returns the single
@@ -710,7 +711,7 @@ renaming files):
 
 ``` r
 check_data(workspace)
-#> v The gates fit the samples: 6 gates on 5 channels in 12 samples.
+#> ✔ The gates fit the samples: 6 gates on 5 channels in 12 samples.
 ```
 
 ## Event data
@@ -725,21 +726,21 @@ seed.
 events <- workspace |>
   get_events(CD4, Foxp3, CD25, max_events = 5000)
 events
-#> # A tibble: 60,000 x 12
+#> # A tibble: 60,000 × 12
 #>    sample   n_events n_channels cytometer date       tube_name filepath group replicate    CD4 Foxp3
 #>    <chr>       <int>      <int> <chr>     <date>     <chr>     <chr>    <chr>     <int>  <dbl> <dbl>
-#>  1 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 9.85e2  860.
-#>  2 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 5.08e1  386.
-#>  3 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 5.43e2  282.
-#>  4 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 4.91e2  117.
-#>  5 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 1.38e4  450.
-#>  6 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 1.82e4  397.
-#>  7 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 3.92e2  121.
-#>  8 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 1.77e4  330.
-#>  9 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 2.80e2  257.
-#> 10 Exp002-~   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1 4.84e0  225.
-#> # i 59,990 more rows
-#> # i 1 more variable: CD25 <dbl>
+#>  1 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 9.85e2  860.
+#>  2 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 5.08e1  386.
+#>  3 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 5.43e2  282.
+#>  4 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 4.91e2  117.
+#>  5 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 1.38e4  450.
+#>  6 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 1.82e4  397.
+#>  7 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 3.92e2  121.
+#>  8 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 1.77e4  330.
+#>  9 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 2.80e2  257.
+#> 10 Exp002-…   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi… C             1 4.84e0  225.
+#> # ℹ 59,990 more rows
+#> # ℹ 1 more variable: CD25 <dbl>
 ```
 
 From here, dplyr summarises and tidyplots plots, for example with a

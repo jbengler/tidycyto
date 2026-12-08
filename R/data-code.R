@@ -24,15 +24,15 @@
 # no meaning (see the round-trip tests).
 
 #' @noRd
-data_code <- function(workspace, name = "workspace", source = NULL) {
-  workspace <- check_workspace_arg(workspace)
+data_code <- function(entries, name = "workspace", source = NULL) {
+  entries <- check_entries_arg(entries)
   steps <- c(
-    channel_steps(workspace),
-    spillover_steps(workspace),
-    gate_steps(workspace),
-    population_steps(workspace)
+    channel_steps(entries),
+    spillover_steps(entries),
+    gate_steps(entries),
+    population_steps(entries)
   )
-  steps <- c(start_call(workspace), steps)
+  steps <- c(start_call(entries), steps)
   steps <- paste0("  ", gsub("\n", "\n  ", steps))
   steps[-length(steps)] <- paste0(steps[-length(steps)], " |>")
   lines <- c(paste0(name, " <-"), unlist(strsplit(steps, "\n", fixed = TRUE)))
@@ -47,15 +47,15 @@ data_code <- function(workspace, name = "workspace", source = NULL) {
 
 # The samples as cyto_data() was given them: a variable comes back as
 # written; anything else as `samples`, which the user is asked to define.
-input_name <- function(workspace) {
-  input <- workspace$input
+input_name <- function(entries) {
+  input <- entries$input
   if (is.symbol(input)) rlang::as_string(input) else "samples"
 }
 
-start_call <- function(workspace) {
-  args <- code_symbol(input_name(workspace))
-  if (!identical(workspace$start, "files")) {
-    args <- c(args, paste0("spillover = ", code_string(workspace$start)))
+start_call <- function(entries) {
+  args <- code_symbol(input_name(entries))
+  if (!identical(entries$start, "files")) {
+    args <- c(args, paste0("spillover = ", code_string(entries$start)))
   }
   paste0("cyto_data(", paste(args, collapse = ", "), ")")
 }
@@ -81,7 +81,7 @@ format.data_code <- function(x, ...) {
 
 # Channels -------------------------------------------------------------------------------
 
-# The transform a channel gets without a row in the workspace, as
+# The transform a channel gets without a row in the entries, as
 # channel_transform() adds it.
 default_channel_row <- function(channel) {
   transform <- if (channel_type(channel) == "fluorescence") transform_logicle() else linear_transform()
@@ -95,19 +95,19 @@ is_default_channel_row <- function(row) {
 
 # Channels printed: those that differ from their default, and those a gate
 # with its own transform would otherwise add with that transform.
-printed_channels <- function(workspace) {
-  ch <- workspace$channels
+printed_channels <- function(entries) {
+  ch <- entries$channels
   keep <- !vapply(seq_len(nrow(ch)), function(i) is_default_channel_row(ch[i, ]), logical(1))
   for (i in which(!keep)) {
-    if (any(gate_transform_differs(workspace, ch$channel[i]))) {
+    if (any(gate_transform_differs(entries, ch$channel[i]))) {
       keep[i] <- TRUE
     }
   }
   ch[keep, , drop = FALSE]
 }
 
-channel_steps <- function(workspace) {
-  ch <- printed_channels(workspace)
+channel_steps <- function(entries) {
+  ch <- printed_channels(entries)
   vapply(seq_len(nrow(ch)), function(i) {
     row <- ch[i, ]
     tr <- transform_from_row(row, "")
@@ -128,9 +128,9 @@ channel_steps <- function(workspace) {
 
 # Values that differ from the starting matrix, in the table's order; then
 # values of the start that were removed, as 0.
-spillover_steps <- function(workspace) {
-  sp <- workspace$spillover
-  start <- workspace$start_spillover
+spillover_steps <- function(entries) {
+  sp <- entries$spillover
+  start <- entries$start_spillover
   key <- function(t) paste(t$from, t$to, sep = "\r")
   at <- match(key(sp), key(start))
   changed <- is.na(at) | sp$value != start$value[at]
@@ -149,8 +149,8 @@ spillover_steps <- function(workspace) {
 
 # The transform a channel has when the printed code adds gates: its row, or
 # the default a missing row gets.
-replay_channel_transform <- function(workspace, channel) {
-  row <- workspace$channels[workspace$channels$channel == channel, , drop = FALSE]
+replay_channel_transform <- function(entries, channel) {
+  row <- entries$channels[entries$channels$channel == channel, , drop = FALSE]
   if (nrow(row) == 1) transform_from_row(row, "") else transform_from_row(default_channel_row(channel), "")
 }
 
@@ -159,21 +159,21 @@ same_transform <- function(a, b) {
 }
 
 # For each gate on `channel`: does its transform differ from the channel's?
-gate_transform_differs <- function(workspace, channel) {
-  g <- workspace$gates
+gate_transform_differs <- function(entries, channel) {
+  g <- entries$gates
   out <- logical()
   for (axis in c("x", "y")) {
     rows <- which(g[[axis]] %in% channel)
     for (i in rows) {
-      out <- c(out, !same_transform(transform_from_row(g[i, ], paste0(axis, "_")), replay_channel_transform(workspace, channel)))
+      out <- c(out, !same_transform(transform_from_row(g[i, ], paste0(axis, "_")), replay_channel_transform(entries, channel)))
     }
   }
   out
 }
 
-gate_steps <- function(workspace) {
-  g <- workspace$gates
-  v <- workspace$vertices
+gate_steps <- function(entries) {
+  g <- entries$gates
+  v <- entries$vertices
   steps <- character()
   for (set in unique(g$gate_set)) {
     members <- g[g$gate_set == set, , drop = FALSE]
@@ -186,7 +186,7 @@ gate_steps <- function(workspace) {
       rows[order(rows$vertex), c("x", "y"), drop = FALSE]
     }
     name <- if (first$type == "quadrant") code_vector(members$gate, code_string, indent = 9) else code_string(first$gate)
-    steps <- c(steps, code_call("add_gate", c(name, code_gate(workspace, first, shape(NA_character_)))))
+    steps <- c(steps, code_call("add_gate", c(name, code_gate(entries, first, shape(NA_character_)))))
 
     # Per-sample shapes, samples with the same shape in one call.
     samples <- unique(stats::na.omit(v$sample[v$gate == first$gate]))
@@ -197,7 +197,7 @@ gate_steps <- function(workspace) {
       same <- vapply(shapes, function(s) identical(unname(as.list(s)), unname(as.list(shapes[[i]]))), logical(1)) & !done
       done <- done | same
       steps <- c(steps, code_call("adjust_gate", c(
-        code_string(first$gate), code_gate(workspace, first, shapes[[i]]),
+        code_string(first$gate), code_gate(entries, first, shapes[[i]]),
         paste0("sample = ", code_vector(samples[same], code_string, indent = 23))
       )))
     }
@@ -206,13 +206,13 @@ gate_steps <- function(workspace) {
 }
 
 # The gate_*() call of a gate row with the given vertices.
-code_gate <- function(workspace, row, vertices) {
+code_gate <- function(entries, row, vertices) {
   transforms <- character()
   for (axis in c("x", "y")) {
     channel <- row[[axis]]
     if (is.na(channel)) next
     tr <- transform_from_row(row, paste0(axis, "_"))
-    if (!same_transform(tr, replay_channel_transform(workspace, channel))) {
+    if (!same_transform(tr, replay_channel_transform(entries, channel))) {
       transforms <- c(transforms, paste0(axis, "_transform = ", code_transform(tr)))
     }
   }
@@ -255,8 +255,8 @@ code_gate <- function(workspace, row, vertices) {
 
 # Populations ----------------------------------------------------------------------------
 
-population_steps <- function(workspace) {
-  p <- workspace$populations
+population_steps <- function(entries) {
+  p <- entries$populations
   vapply(unique(p$population), function(name) {
     steps <- p[p$population == name, , drop = FALSE]
     steps <- steps[order(steps$step), , drop = FALSE]

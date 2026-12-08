@@ -10,16 +10,16 @@
 # Gates to draw on a plot of `parent` (steps) with channels x and y. A gate
 # qualifies if it is the next step after `parent` in some population's path; on
 # the top level, gates of sets no population uses qualify too. Quadrant gates come as
-# whole sets. Returns rows of workspace$gates plus `swapped` (drawn with x and y
+# whole sets. Returns rows of entries$gates plus `swapped` (drawn with x and y
 # exchanged).
-gates_for_plot <- function(workspace, parent, x, y, selection = TRUE) {
-  if (isFALSE(selection) || nrow(workspace$gates) == 0) {
+gates_for_plot <- function(entries, parent, x, y, selection = TRUE) {
+  if (isFALSE(selection) || nrow(entries$gates) == 0) {
     # Same columns as the full result, so callers can rely on `swapped`.
-    none <- workspace$gates[0, ]
+    none <- entries$gates[0, ]
     none$swapped <- logical()
     return(none)
   }
-  pops <- workspace$populations
+  pops <- entries$populations
   next_gates <- character()
   for (p in unique(pops$population)) {
     s <- pops[pops$population == p, , drop = FALSE]
@@ -31,10 +31,10 @@ gates_for_plot <- function(workspace, parent, x, y, selection = TRUE) {
   }
   if (nrow(parent) == 0) {
     # Gates of sets that no population uses at all have no parent yet.
-    used_sets <- workspace$gates$gate_set[workspace$gates$gate %in% pops$gate]
-    next_gates <- c(next_gates, workspace$gates$gate[!workspace$gates$gate_set %in% used_sets])
+    used_sets <- entries$gates$gate_set[entries$gates$gate %in% pops$gate]
+    next_gates <- c(next_gates, entries$gates$gate[!entries$gates$gate_set %in% used_sets])
   }
-  g <- workspace$gates
+  g <- entries$gates
   sets <- unique(g$gate_set[g$gate %in% next_gates])
   g <- g[g$gate_set %in% sets, , drop = FALSE]
   if (is.character(selection)) {
@@ -53,15 +53,15 @@ gates_for_plot <- function(workspace, parent, x, y, selection = TRUE) {
   g
 }
 
-# Transform of a plot axis: explicit, or the workspace's channel setting (one per
+# Transform of a plot axis: explicit, or the channel setting of the entries (one per
 # channel for the whole experiment), or that of a drawn gate, or estimated
 # from the data. Gate outlines are drawn correctly on any of these.
-pick_transform <- function(spec, info, values, workspace, drawn, axis) {
-  if (!identical(spec, "auto") || is.null(workspace)) {
+pick_transform <- function(spec, info, values, entries, drawn, axis) {
+  if (!identical(spec, "auto") || is.null(entries)) {
     return(resolve_transform(spec, info, values))
   }
   channel <- info$name
-  ch <- workspace$channels[workspace$channels$channel == channel, , drop = FALSE]
+  ch <- entries$channels[entries$channels$channel == channel, , drop = FALSE]
   if (nrow(ch) == 1) {
     return(transform_from_row(ch, ""))
   }
@@ -83,14 +83,14 @@ member_column <- function(gate) paste0(".gate_", gate)
 
 # Membership columns of the drawn gates, full length per sample, for
 # collect_events(extra = ).
-gate_membership <- function(data, workspace, drawn) {
+gate_membership <- function(data, entries, drawn) {
   if (nrow(drawn) == 0) {
     return(NULL)
   }
   samples <- sample_names(data)
   recs <- vctrs::vec_data(data$events)
   function(i) {
-    cols <- lapply(drawn$gate, function(g) gate_mask(recs[[i]], samples[i], workspace, g))
+    cols <- lapply(drawn$gate, function(g) gate_mask(recs[[i]], samples[i], entries, g))
     stats::setNames(cols, member_column(drawn$gate))
   }
 }
@@ -148,17 +148,17 @@ densify <- function(x, y, tx, ty, id, n = 32) {
   data.frame(.gx = tx$inverse(px), .gy = ty$inverse(py), .group = id)
 }
 
-gate_outlines <- function(data, workspace, drawn, x_limits, y_limits) {
+gate_outlines <- function(data, entries, drawn, x_limits, y_limits) {
   samples <- sample_names(data)
   meta <- data[setdiff(names(data), "events")]
-  adjusted <- any(workspace$vertices$gate %in% drawn$gate & workspace$vertices$sample %in% samples)
+  adjusted <- any(entries$vertices$gate %in% drawn$gate & entries$vertices$sample %in% samples)
   per_sample <- if (adjusted) seq_len(nrow(data)) else NA
   parts <- list()
   for (i in per_sample) {
     for (k in seq_len(nrow(drawn))) {
       row <- drawn[k, ]
       if (row$type == "quadrant" && row$gate != row$gate_set) next
-      def <- gate_definition(workspace, row$gate, if (is.na(i)) NA_character_ else samples[i])
+      def <- gate_definition(entries, row$gate, if (is.na(i)) NA_character_ else samples[i])
       shape <- gate_outline(row, def$vertices, x_limits, y_limits, id = paste(row$gate, i))
       if (!is.na(i)) {
         shape <- tibble::as_tibble(c(meta[rep(i, nrow(shape)), , drop = FALSE], shape))
@@ -173,10 +173,10 @@ gate_outlines <- function(data, workspace, drawn, x_limits, y_limits) {
 
 # Label position of each drawn gate in plot data units (or +-Inf for panel
 # edges), from the default shape.
-gate_label_positions <- function(workspace, drawn, x_tr, y_tr, x_limits, y_limits) {
+gate_label_positions <- function(entries, drawn, x_tr, y_tr, x_limits, y_limits) {
   rows <- lapply(seq_len(nrow(drawn)), function(k) {
     row <- drawn[k, ]
-    v <- gate_definition(workspace, row$gate, NA_character_)$vertices
+    v <- gate_definition(entries, row$gate, NA_character_)$vertices
     if (row$type == "quadrant") {
       sx <- if (substr(row$quadrant, 2, 2) == "+") 1 else -1
       sy <- if (substr(row$quadrant, 4, 4) == "+") 1 else -1
@@ -227,17 +227,17 @@ gate_path_layers <- function(outlines, linewidth = 0.3) {
   )
 }
 
-add_gate_layers <- function(plot, data, workspace, drawn, x_tr, y_tr, x_limits, y_limits, labels,
+add_gate_layers <- function(plot, data, entries, drawn, x_tr, y_tr, x_limits, y_limits, labels,
                             gate_names = TRUE) {
   if (nrow(drawn) == 0) {
     return(plot)
   }
-  outlines <- gate_outlines(data, workspace, drawn, x_limits, y_limits)
+  outlines <- gate_outlines(data, entries, drawn, x_limits, y_limits)
   plot <- plot + gate_path_layers(outlines)
   if (isFALSE(labels)) {
     return(plot)
   }
-  pos <- gate_label_positions(workspace, drawn, x_tr, y_tr, x_limits, y_limits)
+  pos <- gate_label_positions(entries, drawn, x_tr, y_tr, x_limits, y_limits)
   for (k in seq_len(nrow(pos))) {
     plot <- plot + ggplot2::layer(
       stat = StatGateFraction, geom = "label", position = "identity",

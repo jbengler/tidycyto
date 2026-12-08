@@ -53,7 +53,7 @@ plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NUL
                                width = 40, height = 40, ...) {
   rlang::check_installed("tidylayouts", reason = "to arrange the gating scheme.")
   data <- check_samples(data)
-  workspace <- resolve_workspace(data)
+  entries <- resolve_entries(data)
   rows <- rlang::enquo(rows)
   split <- !rlang::quo_is_null(rows)
   if (split) {
@@ -75,9 +75,9 @@ plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NUL
   }
 
   panels <- if (is.null(population)) {
-    tree_panels(workspace)
+    tree_panels(entries)
   } else {
-    path_panels(workspace, resolve_population(workspace, population)$steps)
+    path_panels(entries, resolve_population(entries, population)$steps)
   }
   if (length(panels) == 0) {
     cli::cli_abort(c("The data has no populations to draw.", "i" = "Add them with {.fn add_population}."))
@@ -139,34 +139,34 @@ plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NUL
 # One panel per parent population and pair of channels. Each panel: the
 # parent (path string or NULL), its title, the channels, the gates to draw and
 # its depth in the tree (for the layout).
-tree_panels <- function(workspace) {
-  pops <- workspace$populations
+tree_panels <- function(entries) {
+  pops <- entries$populations
   panels <- list()
   for (p in unique(pops$population)) {
     s <- pops[pops$population == p, , drop = FALSE]
     s <- s[order(s$step), , drop = FALSE]
     steps <- data.frame(gate = s$gate, negate = s$negate, stringsAsFactors = FALSE)
     for (i in seq_len(nrow(steps))) {
-      panels <- add_panel(panels, workspace, steps[seq_len(i - 1), , drop = FALSE], steps$gate[i], depth = i)
+      panels <- add_panel(panels, entries, steps[seq_len(i - 1), , drop = FALSE], steps$gate[i], depth = i)
     }
   }
   unname(panels)
 }
 
-path_panels <- function(workspace, steps) {
+path_panels <- function(entries, steps) {
   panels <- list()
   for (i in seq_len(nrow(steps))) {
-    panels <- add_panel(panels, workspace, steps[seq_len(i - 1), , drop = FALSE], steps$gate[i], depth = 1L)
+    panels <- add_panel(panels, entries, steps[seq_len(i - 1), , drop = FALSE], steps$gate[i], depth = 1L)
   }
   unname(panels)
 }
 
-add_panel <- function(panels, workspace, parent, gate, depth) {
-  row <- workspace$gates[workspace$gates$gate == gate, , drop = FALSE]
+add_panel <- function(panels, entries, parent, gate, depth) {
+  row <- entries$gates[entries$gates$gate == gate, , drop = FALSE]
   channels <- if (is.na(row$y)) row$x else sort(c(row$x, row$y))
   parent_label <- if (nrow(parent) == 0) NULL else path_label(parent$gate, parent$negate)
   key <- paste(c(parent_label %||% "", channels), collapse = "|")
-  members <- workspace$gates$gate[workspace$gates$gate_set == row$gate_set]
+  members <- entries$gates$gate[entries$gates$gate_set == row$gate_set]
   if (!is.null(panels[[key]])) {
     panels[[key]]$gates <- union(panels[[key]]$gates, members)
     return(panels)

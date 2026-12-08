@@ -98,10 +98,10 @@ compensation_server <- function(input, output, session, state, data, samples, no
   # Every fluorescence detector can spill into every other; the matrix names
   # only those with values.
   fluor <- info$detector[info$type == "fluorescence"]
-  spill <- shiny::reactive(spillover_matrix(state$workspace))
+  spill <- shiny::reactive(spillover_matrix(state$entries))
 
   output$comp_summary <- shiny::renderText({
-    n <- nrow(state$workspace$spillover)
+    n <- nrow(state$entries$spillover)
     if (n == 0) {
       "Not compensated: no spillover values."
     } else {
@@ -117,7 +117,7 @@ compensation_server <- function(input, output, session, state, data, samples, no
       return()
     }
     # The start of the printed code: cyto_data(spillover = <src>).
-    state$workspace <- set_spillover_start(state$workspace, data, src)
+    state$entries <- set_spillover_start(state$entries, data, src)
     notify(if (identical(src, "none")) "Compensation turned off." else paste0("Now compensated with the matrix of ", src, "."))
   })
 
@@ -143,7 +143,7 @@ compensation_server <- function(input, output, session, state, data, samples, no
     # minus room for axis labels; a grid that is still too large is scaled
     # down in the browser.
     size <- max(18, min(45, min(width, height) * 25.4 / 96 / n - 20))
-    layout <- plot_compensation(new_cyto_tbl(d, state$workspace), channels = short(det), size = size,
+    layout <- plot_compensation(new_cyto_tbl(d, state$entries), channels = short(det), size = size,
                                 max_events = min(max_events, 3000))
     list(file = layout_png(layout), detectors = det)
   })
@@ -205,14 +205,14 @@ compensation_server <- function(input, output, session, state, data, samples, no
       return()
     }
     result <- rlang::try_fetch(
-      rlang::inject(adjust_spillover(state$workspace, !!p$from, !!p$to, v / 100)),
+      rlang::inject(adjust_spillover(state$entries, !!p$from, !!p$to, v / 100)),
       error = function(e) e
     )
     if (inherits(result, "error")) {
       notify(paste("Not changed:", cli::ansi_strip(conditionMessage(result))), "error")
       return()
     }
-    state$workspace <- result
+    state$entries <- result
   })
 
   output$comp_table <- shiny::renderUI({
@@ -290,7 +290,7 @@ controls_server <- function(input, output, session, state, data, controls, notif
   ctrl_layout <- shiny::reactive({
     a <- analysis()
     shiny::validate(shiny::need(!inherits(a, "error"), "The controls can't be analysed; see the message on the left."))
-    raw <- state$workspace
+    raw <- state$entries
     raw$spillover <- empty_spillover()
     plots <- lapply(seq_len(nrow(a$controls)), function(k) {
       row <- a$controls[k, ]
@@ -408,7 +408,7 @@ controls_server <- function(input, output, session, state, data, controls, notif
       notify(paste("Not used: the samples have no detector", paste(missing, collapse = ", ")), "error")
       return()
     }
-    state$workspace <- adjust_compensation(state$workspace, m)
+    state$entries <- adjust_compensation(state$entries, m)
     shiny::updateRadioButtons(session, "comp_show", selected = "grid")
     notify(paste0(
       "Computed from ", nrow(attr(m, "controls")), " controls; judge it in the grid.",

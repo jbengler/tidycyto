@@ -4,14 +4,14 @@
 # evaluated on all events (not only those of its parent), and a population is
 # the AND over the steps of its path, with NOT steps negated. This gives the
 # same result as gating step by step, and lets every gate mask be cached on its
-# own: workspaces that share gates, and populations that share path steps, reuse
+# own: entries that share gates, and populations that share path steps, reuse
 # the same masks.
 
 # Definition of one gate for one sample: the gate row and the vertices that
 # apply (the per-sample adjustment if there is one, otherwise the default).
-gate_definition <- function(workspace, gate, sample) {
-  row <- workspace$gates[workspace$gates$gate == gate, , drop = FALSE]
-  v <- workspace$vertices[workspace$vertices$gate == gate, , drop = FALSE]
+gate_definition <- function(entries, gate, sample) {
+  row <- entries$gates[entries$gates$gate == gate, , drop = FALSE]
+  v <- entries$vertices[entries$vertices$gate == gate, , drop = FALSE]
   own <- if (is.na(sample)) v[0, ] else v[v$sample %in% sample, , drop = FALSE]
   v <- if (nrow(own) > 0) own else v[is.na(v$sample), , drop = FALSE]
   v <- v[order(v$vertex), , drop = FALSE]
@@ -19,8 +19,8 @@ gate_definition <- function(workspace, gate, sample) {
 }
 
 # Membership of the events of one events element in one gate.
-gate_mask <- function(e, sample, workspace, gate, call = rlang::caller_env()) {
-  def <- gate_definition(workspace, gate, sample)
+gate_mask <- function(e, sample, entries, gate, call = rlang::caller_env()) {
+  def <- gate_definition(entries, gate, sample)
   key <- paste0("gate#", rlang::hash(list(event_key(e), as.list(def$row[setdiff(names(def$row), c("gate", "gate_set"))]), def$vertices)))
   hit <- the$cache[[key]]
   if (!is.null(hit)) {
@@ -89,10 +89,10 @@ point_in_polygon <- function(px, py, vx, vy) {
 }
 
 # Membership in a path (data frame of gate, negate); an empty path is all events.
-path_mask <- function(e, sample, workspace, steps, call = rlang::caller_env()) {
+path_mask <- function(e, sample, entries, steps, call = rlang::caller_env()) {
   mask <- rep(TRUE, e$layout$n_events)
   for (i in seq_len(nrow(steps))) {
-    g <- gate_mask(e, sample, workspace, steps$gate[i], call = call)
+    g <- gate_mask(e, sample, entries, steps$gate[i], call = call)
     mask <- mask & if (steps$negate[i]) !g else g
   }
   mask
@@ -102,11 +102,11 @@ path_mask <- function(e, sample, workspace, steps, call = rlang::caller_env()) {
 
 # A population reference: the name of a population, or a path ("Cells > Live").
 # Returns the label used in results, the path string and the steps.
-resolve_population <- function(workspace, population, call = rlang::caller_env()) {
+resolve_population <- function(entries, population, call = rlang::caller_env()) {
   if (!is.character(population) || length(population) != 1 || is.na(population)) {
     cli::cli_abort("A population must be a single string: a population name or a path.", call = call)
   }
-  pops <- workspace$populations
+  pops <- entries$populations
   if (population %in% pops$population) {
     s <- pops[pops$population == population, , drop = FALSE]
     s <- s[order(s$step), , drop = FALSE]
@@ -114,7 +114,7 @@ resolve_population <- function(workspace, population, call = rlang::caller_env()
     label <- population
   } else {
     steps <- rlang::try_fetch(parse_path(population), error = function(e) NULL)
-    if (is.null(steps) || !all(steps$gate %in% workspace$gates$gate)) {
+    if (is.null(steps) || !all(steps$gate %in% entries$gates$gate)) {
       cli::cli_abort(
         c(
           "Can't find population {.val {population}}.",
@@ -128,15 +128,15 @@ resolve_population <- function(workspace, population, call = rlang::caller_env()
   list(label = label, path = path_label(steps$gate, steps$negate), steps = steps)
 }
 
-resolve_populations <- function(workspace, populations, call = rlang::caller_env()) {
-  populations <- populations %||% unique(workspace$populations$population)
+resolve_populations <- function(entries, populations, call = rlang::caller_env()) {
+  populations <- populations %||% unique(entries$populations$population)
   if (length(populations) == 0) {
     cli::cli_abort(
       c("The data has no populations.", "i" = "Add them with {.fn add_population}, or name paths in {.arg populations}."),
       call = call
     )
   }
-  lapply(populations, resolve_population, workspace = workspace, call = call)
+  lapply(populations, resolve_population, entries = entries, call = call)
 }
 
 sample_names <- function(data) {
@@ -176,11 +176,11 @@ sample_names <- function(data) {
 #' @export
 get_frequencies <- function(data, populations = NULL, of = NULL) {
   data <- check_samples(data)
-  workspace <- resolve_workspace(data)
-  data <- compensate(data, workspace)
-  pops <- resolve_populations(workspace, populations)
-  ref <- if (is.null(of)) NULL else resolve_population(workspace, of)
-  check_gate_channels(data, workspace, c(population_gates(pops), ref$steps$gate))
+  entries <- resolve_entries(data)
+  data <- compensate(data, entries)
+  pops <- resolve_populations(entries, populations)
+  ref <- if (is.null(of)) NULL else resolve_population(entries, of)
+  check_gate_channels(data, entries, c(population_gates(pops), ref$steps$gate))
   recs <- vctrs::vec_data(data$events)
   samples <- sample_names(data)
   meta <- data[setdiff(names(data), "events")]
@@ -188,12 +188,12 @@ get_frequencies <- function(data, populations = NULL, of = NULL) {
   rows <- lapply(seq_along(recs), function(i) {
     e <- recs[[i]]
     total <- e$layout$n_events
-    ref_count <- if (is.null(ref)) NA_real_ else sum(path_mask(e, samples[i], workspace, ref$steps))
+    ref_count <- if (is.null(ref)) NA_real_ else sum(path_mask(e, samples[i], entries, ref$steps))
     lapply(pops, function(p) {
       n <- nrow(p$steps)
       parent <- p$steps[seq_len(n - 1), , drop = FALSE]
-      count <- sum(path_mask(e, samples[i], workspace, p$steps))
-      parent_count <- if (n > 1) sum(path_mask(e, samples[i], workspace, parent)) else total
+      count <- sum(path_mask(e, samples[i], entries, p$steps))
+      parent_count <- if (n > 1) sum(path_mask(e, samples[i], entries, parent)) else total
       out <- tibble::tibble(
         population = p$label,
         path = p$path,
@@ -249,15 +249,15 @@ is_prefix <- function(prefix, steps) {
 #' @export
 get_mfi <- function(data, ..., populations = NULL, statistic = c("median", "mean")) {
   data <- check_samples(data)
-  workspace <- resolve_workspace(data)
-  data <- compensate(data, workspace)
+  entries <- resolve_entries(data)
+  data <- compensate(data, entries)
   statistic <- rlang::arg_match(statistic)
   markers <- vapply(rlang::ensyms(...), rlang::as_string, character(1))
   if (length(markers) == 0) {
     markers <- vctrs::vec_data(data$events)[[1]]$channels$name
   }
-  pops <- resolve_populations(workspace, populations)
-  check_gate_channels(data, workspace, population_gates(pops))
+  pops <- resolve_populations(entries, populations)
+  check_gate_channels(data, entries, population_gates(pops))
   idx <- resolve_channels(data$events, markers)
   names_out <- vctrs::vec_data(data$events)[[1]]$channels$name[idx[[1]]]
   recs <- vctrs::vec_data(data$events)
@@ -269,7 +269,7 @@ get_mfi <- function(data, ..., populations = NULL, statistic = c("median", "mean
     e <- recs[[i]]
     m <- event_matrix(e)
     lapply(pops, function(p) {
-      mask <- path_mask(e, samples[i], workspace, p$steps)
+      mask <- path_mask(e, samples[i], entries, p$steps)
       count <- sum(mask)
       values <- vapply(idx[[i]], function(j) if (count > 0) summarise(m[mask, j]) else NA_real_, numeric(1), USE.NAMES = FALSE)
       values <- unname(values)
@@ -312,30 +312,30 @@ get_mfi <- function(data, ..., populations = NULL, statistic = c("median", "mean
 #' @export
 check_data <- function(data) {
   data <- check_samples(data)
-  workspace <- resolve_workspace(data)
-  validate_workspace(workspace)
-  compensate(data, workspace)
-  check_gate_channels(data, workspace, workspace$gates$gate)
+  entries <- resolve_entries(data)
+  validate_entries(entries)
+  compensate(data, entries)
+  check_gate_channels(data, entries, entries$gates$gate)
 
-  adjusted <- unique(stats::na.omit(workspace$vertices$sample))
+  adjusted <- unique(stats::na.omit(entries$vertices$sample))
   unknown <- setdiff(adjusted, sample_names(data))
   if (length(unknown) > 0) {
-    gates <- unique(workspace$vertices$gate[workspace$vertices$sample %in% unknown])
+    gates <- unique(entries$vertices$gate[entries$vertices$sample %in% unknown])
     cli::cli_warn(c(
       "{cli::qty(unknown)}Gate{?s} {.val {gates}} {?is/are} adjusted for {length(unknown)} sample{?s} not in {.arg data}: {.val {unknown}}.",
       "i" = "These adjustments don't apply. Fine if {.arg data} is a subset; otherwise check the {.field sample} column."
     ))
   }
   cli::cli_inform(c(
-    "v" = "The gates fit the samples: {nrow(workspace$gates)} gate{?s} on {length(unique(c(workspace$gates$x, stats::na.omit(workspace$gates$y))))} channel{?s} in {nrow(data)} sample{?s}."
+    "v" = "The gates fit the samples: {nrow(entries$gates)} gate{?s} on {length(unique(c(entries$gates$x, stats::na.omit(entries$gates$y))))} channel{?s} in {nrow(data)} sample{?s}."
   ))
   invisible(data)
 }
 
 # Every channel used by `gates` must exist in every sample. Checked before any
-# events are read, so a workspace for another panel fails early and completely.
-check_gate_channels <- function(data, workspace, gates, call = rlang::caller_env()) {
-  rows <- workspace$gates[workspace$gates$gate %in% gates, , drop = FALSE]
+# events are read, so entries for another panel fails early and completely.
+check_gate_channels <- function(data, entries, gates, call = rlang::caller_env()) {
+  rows <- entries$gates[entries$gates$gate %in% gates, , drop = FALSE]
   if (nrow(rows) == 0) {
     return(invisible())
   }

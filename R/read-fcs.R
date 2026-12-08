@@ -71,8 +71,8 @@ read_fcs_one <- function(path, keywords, call = rlang::caller_env()) {
     layout = layout,
     channels = channel_table(layout),
     keywords = fcs$keywords,
-    # The file's own matrix: the default without a workspace, and copied into
-    # new workspaces. `comp` is the matrix in use (see compensate()).
+    # The file's own matrix: the default without entries, and copied into
+    # new entries. `comp` is the matrix in use (see compensate()).
     spill = spill,
     comp = spill
   )
@@ -205,26 +205,26 @@ get_channels <- function(data) {
 get_events <- function(data, ..., population = NULL, max_events = Inf) {
   data <- check_samples(data)
   keys <- vapply(rlang::ensyms(...), rlang::as_string, character(1))
-  workspace <- resolve_workspace(data, required = !is.null(population))
-  data <- compensate(data, workspace)
-  masks <- population_masks(data, workspace, population)
+  entries <- resolve_entries(data, required = !is.null(population))
+  data <- compensate(data, entries)
+  masks <- population_masks(data, entries, population)
   collect_events(data, keys, max_events, masks = masks)
 }
 
 # Per-sample event masks of a population, or NULL for all events.
-population_masks <- function(data, workspace, population, call = rlang::caller_env()) {
+population_masks <- function(data, entries, population, call = rlang::caller_env()) {
   if (is.null(population)) {
     return(NULL)
   }
-  if (is.null(workspace)) {
+  if (is.null(entries)) {
     cli::cli_abort(c("{.arg population} needs data with gates.", "i" = "Make the samples data with {.fn cyto_data}."), call = call)
   }
-  workspace <- check_workspace_arg(workspace, call = call)
-  p <- resolve_population(workspace, population, call = call)
-  check_gate_channels(data, workspace, p$steps$gate, call = call)
+  entries <- check_entries_arg(entries, call = call)
+  p <- resolve_population(entries, population, call = call)
+  check_gate_channels(data, entries, p$steps$gate, call = call)
   samples <- sample_names(data)
   lapply(seq_along(vctrs::vec_data(data$events)), function(i) {
-    path_mask(vctrs::vec_data(data$events)[[i]], samples[i], workspace, p$steps, call = call)
+    path_mask(vctrs::vec_data(data$events)[[i]], samples[i], entries, p$steps, call = call)
   })
 }
 

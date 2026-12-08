@@ -57,8 +57,8 @@
 #' @export
 compute_spillover <- function(controls, primary = NULL, negative = NULL, positive = 0.05,
                               population = NULL, data = NULL) {
-  workspace <- if (is.null(data)) NULL else resolve_workspace(check_samples(data))
-  a <- analyse_controls(controls, primary, negative, positive, population, workspace)
+  entries <- if (is.null(data)) NULL else resolve_entries(check_samples(data))
+  a <- analyse_controls(controls, primary, negative, positive, population, entries)
   bad <- a$controls[!is.na(a$controls$problem), , drop = FALSE]
   if (nrow(bad) > 0) {
     cli::cli_abort(c(
@@ -86,7 +86,7 @@ compute_spillover <- function(controls, primary = NULL, negative = NULL, positiv
 # the controls without problems. Used by compute_spillover() and the
 # compensation tab of cyto_gadget().
 analyse_controls <- function(controls, primary = NULL, negative = NULL, positive = 0.05,
-                             population = NULL, workspace = NULL, call = rlang::caller_env()) {
+                             population = NULL, entries = NULL, call = rlang::caller_env()) {
   controls <- check_samples(controls, call = call)
   if (!is.numeric(positive) || length(positive) != 1 || positive <= 0 || positive >= 0.5) {
     cli::cli_abort("{.arg positive} must be a fraction between 0 and 0.5.", call = call)
@@ -109,7 +109,7 @@ analyse_controls <- function(controls, primary = NULL, negative = NULL, positive
   masks <- if (is.null(population)) {
     NULL
   } else {
-    population_masks(raw, workspace %||% resolve_workspace(controls, call = call), population, call = call)
+    population_masks(raw, entries %||% resolve_entries(controls, call = call), population, call = call)
   }
   events <- lapply(seq_along(recs), function(i) {
     m <- event_matrix(vctrs::vec_data(raw$events)[[i]])[, fluor, drop = FALSE]

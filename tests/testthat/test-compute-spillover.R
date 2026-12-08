@@ -34,8 +34,8 @@ test_that("a known spillover is recovered from single-stain controls", {
   used <- attr(m, "controls")
   expect_equal(used$detector, c("FL1-A", "FL2-A", "FL3-A"))
   expect_true(all(used$separation > 50))
-  # The result is a valid matrix for the workspace.
-  expect_equal(get_spillover(adjust_compensation(new_workspace(), m))["FL1-A", "FL2-A"], m["FL1-A", "FL2-A"])
+  # The result is a valid matrix for the entries.
+  expect_equal(get_spillover(adjust_compensation(new_entries(), m))["FL1-A", "FL2-A"], m["FL1-A", "FL2-A"])
 })
 
 test_that("primary detectors come from names, brightness, or primary =", {
@@ -71,10 +71,10 @@ test_that("unclear controls and missing controls are reported", {
 test_that("controls can be restricted to a population, such as a scatter gate", {
   dir <- withr_local_dir()
   controls <- write_controls(dir, c("FL1 Stained Control", "FL2 Stained Control", "FL3 Stained Control"), 1:3)
-  ws <- new_workspace() |>
+  entries <- new_entries() |>
     add_gate("Beads", gate_rectangle(FSC_A, SSC_A, xmin = 1e5 + 500)) |>
     add_population("Beads", "Beads")
-  m <- compute_spillover(controls, population = "Beads", data = attach_ws(controls, ws))
+  m <- compute_spillover(controls, population = "Beads", data = attach_entries(controls, entries))
   expect_lt(max(abs(unclass(m) - true_spill())), 0.005)
   expect_true(all(attr(m, "controls")$positive < 2000 * 0.05))
 })
@@ -87,7 +87,7 @@ test_that("the compensation tab computes the matrix from controls", {
   controls <- write_controls(dir, c("FL1 Stained Control", "FL2 Stained Control", "FL3 Stained Control",
                                     "Unstained Control"), c(1, 2, 3, NA))
   samples <- controls
-  app <- gadget_app(samples, new_workspace(samples, spillover = "none"), max_events = 500,
+  app <- gadget_app(samples, new_entries(samples, spillover = "none"), max_events = 500,
                     tab = "compensation", controls = controls)
   shiny::testServer(app$server, {
     session$setInputs(tab = "compensation", comp_show = "controls", ctrl_negative = "auto", ctrl_positive = 5,
@@ -101,12 +101,12 @@ test_that("the compensation tab computes the matrix from controls", {
     expect_match(output$ctrl_summary, "more than one control")
     session$setInputs(ctrl_compute = 1)
     expect_match(state$message, "Not computed")
-    expect_null(get_spillover(state$workspace))
+    expect_null(get_spillover(state$entries))
 
     # Back to automatic: computed and used.
     session$setInputs(ctrl_detector = "")
     session$setInputs(ctrl_compute = 2)
-    expect_lt(max(abs(get_spillover(state$workspace) - true_spill())), 0.005)
+    expect_lt(max(abs(get_spillover(state$entries) - true_spill())), 0.005)
     expect_match(state$message, "Computed from 3 controls")
 
     # Internal negatives: the unstained control then counts as a stained one

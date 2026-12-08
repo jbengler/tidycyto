@@ -1,10 +1,10 @@
 test_that("data without entries is one line", {
-  code <- expect_round_trip(new_workspace())
+  code <- expect_round_trip(new_entries())
   expect_equal(unclass(code), "rebuilt <- cyto_data(samples, spillover = \"none\")")
 })
 
 test_that("channels round-trip, printing only what differs from the default", {
-  w <- new_workspace() |>
+  w <- new_entries() |>
     adjust_channel(CD4, w = 0.733) |>
     adjust_channel(CD8, transform = transform_logicle(t = 1e5, w = 1, m = 4)) |>
     adjust_channel(CD25, transform = transform_arcsinh(cofactor = 5)) |>
@@ -24,7 +24,7 @@ test_that("channels round-trip, printing only what differs from the default", {
 })
 
 test_that("spillover values round-trip exactly", {
-  w <- new_workspace() |>
+  w <- new_entries() |>
     adjust_spillover("FITC-A", "PE-A", 1 / 3) |>
     adjust_spillover("PE-A", "FITC-A", 0.0231)
   code <- expect_round_trip(w)
@@ -32,7 +32,7 @@ test_that("spillover values round-trip exactly", {
 })
 
 test_that("every gate type round-trips", {
-  w <- new_workspace() |>
+  w <- new_entries() |>
     add_gate("Cells", gate_polygon(FSC_A, SSC_A, data.frame(
       x = c(58200, 47380.5, 52790, 126700, 186800, 240900, 254800, 224100, 165800, 120700, 96070, 1 / 3),
       y = c(48000, 22750, 8926, 7724, 12530, 16740, 35370, 52210, 73240, 73850, 69040, -70.87)
@@ -55,7 +55,7 @@ test_that("every gate type round-trips", {
 
 test_that("per-sample shapes round-trip, samples with one shape in one call", {
   tri <- function(k) data.frame(x = c(1, 2, 3) * k, y = c(1, 3, 1) * k)
-  w <- new_workspace() |>
+  w <- new_entries() |>
     add_gate("T", gate_polygon(CD4, CD8, tri(100))) |>
     add_gate(gate = gate_quadrant(CD4, CD8, center = c(1000, 2000))) |>
     add_gate("Live", gate_interval(dead, max = 500)) |>
@@ -70,7 +70,7 @@ test_that("per-sample shapes round-trip, samples with one shape in one call", {
 })
 
 test_that("a gate's transform is printed only where it differs from its channel's", {
-  w <- new_workspace() |>
+  w <- new_entries() |>
     adjust_channel(CD4, w = 0.7) |>
     add_gate("CD4+", gate_interval(CD4, min = 1000)) |>
     # Drawn on a logicle FSC_A; FSC_A itself stays at its linear default.
@@ -85,18 +85,18 @@ test_that("a gate's transform is printed only where it differs from its channel'
   # FSC_A is printed although linear: the gate would otherwise add it as logicle.
   expect_true(grepl("adjust_channel(FSC_A, transform = \"linear\")", code_text(code), fixed = TRUE))
   # A gate matching its channel prints no transform.
-  w2 <- new_workspace() |> adjust_channel(CD4, w = 0.7) |> add_gate("CD4+", gate_interval(CD4, min = 1000))
+  w2 <- new_entries() |> adjust_channel(CD4, w = 0.7) |> add_gate("CD4+", gate_interval(CD4, min = 1000))
   expect_false(grepl("x_transform", code_text(data_code(w2))))
 })
 
 test_that("populations round-trip, negated steps included", {
-  w <- cluster_workspace()
+  w <- cluster_entries()
   code <- expect_round_trip(w)
   expect_true("  add_population(\"Not CD4\", \"Cells > !CD4+\")" %in% code)
 })
 
 test_that("odd channel and gate names are quoted", {
-  w <- new_workspace() |>
+  w <- new_entries() |>
     adjust_channel("PE-Cy7-A", w = 0.6) |>
     add_gate("Gate \"A\"", gate_interval(`PE-Cy7-A`, min = 1)) |>
     add_population("Pop A", "Gate \"A\"")
@@ -116,7 +116,7 @@ test_that("numbers print short and exact", {
 })
 
 test_that("spillover prints as differences from the starting matrix", {
-  start <- new_workspace() |> adjust_spillover("FL1-A", "FL2-A", 0.2) |> adjust_spillover("FL2-A", "FL1-A", 0.01)
+  start <- new_entries() |> adjust_spillover("FL1-A", "FL2-A", 0.2) |> adjust_spillover("FL2-A", "FL1-A", 0.01)
   w <- start
   w$start <- "files"
   w$start_spillover <- start$spillover
@@ -143,7 +143,7 @@ test_that("spillover prints as differences from the starting matrix", {
 })
 
 test_that("the code has a header and prints as code", {
-  w <- cluster_workspace()
+  w <- cluster_entries()
   w$input <- quote(fcs)
   code <- data_code(w, name = "my_workspace", source = "my_workspace")
   expect_s3_class(code, "data_code")
@@ -177,7 +177,7 @@ test_that("the gadget's result is printed as code, or 'No changes'", {
   expect_output(out <- finish_data_code(NULL, name = "workspace"), "No changes")
   expect_length(out, 0)
 
-  w <- cluster_workspace()
+  w <- cluster_entries()
   w$input <- quote(fcs)
   expect_output(
     expect_no_message(out <- finish_data_code(w, name = "my_workspace")),
@@ -199,7 +199,7 @@ test_that("the code is copied to the clipboard when clipr can", {
   skip_if_not_installed("clipr")
   copied <- NULL
   local_mocked_bindings(clipr_available = function(...) TRUE, write_clip = function(x, ...) copied <<- x, .package = "clipr")
-  w <- cluster_workspace()
+  w <- cluster_entries()
   w$input <- quote(fcs)
   expect_output(expect_message(finish_data_code(w, name = "ws"), "Copied"))
   expect_equal(copied[2], "ws <-")

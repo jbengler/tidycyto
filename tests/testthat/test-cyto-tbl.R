@@ -21,7 +21,7 @@ test_that("cyto_data makes samples data and records its input", {
   expect_error(cyto_data(d), "data already")
   expect_error(cyto_data(mtcars), "read_fcs")
 
-  a <- attach_ws(fcs, cluster_workspace())
+  a <- attach_entries(fcs, cluster_entries())
   expect_equal(names(tbl_sum(a)), c("Cytometry data", "Gates", "Compensation"))
   expect_match(tbl_sum(a)[["Gates"]], "6 gates, 3 populations")
   expect_match(tbl_sum(a)[["Compensation"]], "not compensated")
@@ -30,9 +30,9 @@ test_that("cyto_data makes samples data and records its input", {
   expect_output(print(a), "CD4 T")
 })
 
-test_that("dplyr verbs keep the workspace", {
+test_that("dplyr verbs keep the entries", {
   skip_if_not_installed("dplyr")
-  s <- cluster_samples() |> attach_ws(cluster_workspace())
+  s <- cluster_samples() |> attach_entries(cluster_entries())
   s$condition <- c("ctrl", "treated")
   g <- data_entries(s)
   keep <- function(x) {
@@ -55,23 +55,23 @@ test_that("dplyr verbs keep the workspace", {
   expect_s3_class(plain, "tbl_df")
 })
 
-test_that("bind_rows keeps a common workspace and refuses different ones", {
+test_that("bind_rows keeps common entries and refuses different ones", {
   skip_if_not_installed("dplyr")
   s <- cluster_samples()
-  g <- cluster_workspace()
-  a <- attach_ws(s, g)
+  g <- cluster_entries()
+  a <- attach_entries(s, g)
   both <- dplyr::bind_rows(a[1, ], a[2, ])
   expect_s3_class(both, "cyto_tbl")
   expect_identical(data_entries(both), g)
   expect_equal(nrow(both), 2)
   expect_identical(data_entries(dplyr::bind_rows(a[1, ], s[2, ])), g)
-  other <- attach_ws(s, remove_population(g, "Not CD4"))
+  other <- attach_entries(s, remove_population(g, "Not CD4"))
   expect_error(dplyr::bind_rows(a, other), "different entries")
   expect_identical(data_entries(vctrs::vec_rbind(a, a)), g)
 })
 
 test_that("functions use the data's entries", {
-  s <- cluster_samples() |> attach_ws(cluster_workspace())
+  s <- cluster_samples() |> attach_entries(cluster_entries())
   f <- get_frequencies(s, "CD4 T")
   expect_equal(f$count, c(300L, 300L))
   expect_equal(get_mfi(s, CD4, populations = "CD4 T")$count, c(300L, 300L))

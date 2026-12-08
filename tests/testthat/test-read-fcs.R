@@ -39,7 +39,7 @@ test_that("channels are addressed by marker, detector or clean name", {
   expect_error(get_events(s, CD99), "Can't find channel")
 })
 
-test_that("the file's spillover matrix is read and used without a workspace", {
+test_that("the file's spillover matrix is read and used without entries", {
   m <- test_matrix()
   spill <- diag(2)
   spill[1, 2] <- 0.2
@@ -50,11 +50,11 @@ test_that("the file's spillover matrix is read and used without a workspace", {
   write_test_fcs(path, raw, spill = spill)
   s <- read_fcs(path)
   expect_equal(get_file_spillover(s), spill)
-  # No workspace: the file's matrix.
+  # No entries: the file's matrix.
   expect_equal(get_events(s, FL2_A)$FL2_A, m[, 4], tolerance = 1e-4)
   expect_equal(get_channels(s)$compensated, c(FALSE, FALSE, TRUE, TRUE, FALSE))
-  # A workspace decides: here, no compensation.
-  off <- attach_ws(s, new_workspace(s, spillover = "none"))
+  # The entries decide: here, no compensation.
+  off <- attach_entries(s, new_entries(s, spillover = "none"))
   expect_null(get_spillover(off))
   expect_equal(get_events(off, FL2_A)$FL2_A, raw[, 4], tolerance = 1e-4)
   expect_false(any(get_channels(off)$compensated))
