@@ -132,7 +132,7 @@ resolve_populations <- function(workspace, populations, call = rlang::caller_env
   populations <- populations %||% unique(workspace$populations$population)
   if (length(populations) == 0) {
     cli::cli_abort(
-      c("The workspace has no populations.", "i" = "Add them with {.fn add_population}, or name paths in {.arg populations}."),
+      c("The data has no populations.", "i" = "Add them with {.fn add_population}, or name paths in {.arg populations}."),
       call = call
     )
   }
@@ -150,12 +150,10 @@ sample_names <- function(data) {
 #' Counts the events of each population in each sample and returns a long
 #' tibble, one row per sample and population, ready for tidyplots.
 #'
-#' @param data A tibble of samples from [read_fcs()].
-#' @param workspace A workspace from [new_workspace()]. `NULL` uses the workspace attached
-#'   to `data` with [set_workspace()].
+#' @param data Data from [cyto_data()].
 #' @param populations Populations (see [add_population()]) or paths of gates
 #'   such as `"Cells > Live > CD3+"`. `NULL` returns all populations of the
-#'   workspace.
+#'   data.
 #' @param of A population to also report frequencies of, for example `"Cells >
 #'   Live"` for "% of live cells". It must be a step on the path of each
 #'   population, otherwise the frequency is `NA`.
@@ -172,15 +170,13 @@ sample_names <- function(data) {
 #'
 #' @examples
 #' \dontrun{
-#' samples <- set_workspace(samples, workspace)
-#' get_frequencies(samples)
-#' get_frequencies(samples, "Tregs", of = "Cells > Live")
-#' get_frequencies(samples, workspace = alternative_workspace)
+#' get_frequencies(workspace)
+#' get_frequencies(workspace, "Tregs", of = "Cells > Live")
 #' }
 #' @export
-get_frequencies <- function(data, populations = NULL, of = NULL, workspace = NULL) {
+get_frequencies <- function(data, populations = NULL, of = NULL) {
   data <- check_samples(data)
-  workspace <- resolve_workspace(data, workspace)
+  workspace <- resolve_workspace(data)
   data <- compensate(data, workspace)
   pops <- resolve_populations(workspace, populations)
   ref <- if (is.null(of)) NULL else resolve_population(workspace, of)
@@ -245,15 +241,15 @@ is_prefix <- function(prefix, steps) {
 #'   based on; `value` is `NA` if there are none).
 #' @examples
 #' \dontrun{
-#' get_mfi(samples, CD25, Ctla4, populations = c("Tregs", "Tconv"))
+#' get_mfi(workspace, CD25, Ctla4, populations = c("Tregs", "Tconv"))
 #'
 #' # all channels
-#' get_mfi(samples, populations = "Tregs")
+#' get_mfi(workspace, populations = "Tregs")
 #' }
 #' @export
-get_mfi <- function(data, ..., populations = NULL, statistic = c("median", "mean"), workspace = NULL) {
+get_mfi <- function(data, ..., populations = NULL, statistic = c("median", "mean")) {
   data <- check_samples(data)
-  workspace <- resolve_workspace(data, workspace)
+  workspace <- resolve_workspace(data)
   data <- compensate(data, workspace)
   statistic <- rlang::arg_match(statistic)
   markers <- vapply(rlang::ensyms(...), rlang::as_string, character(1))
@@ -293,10 +289,10 @@ get_mfi <- function(data, ..., populations = NULL, statistic = c("median", "mean
 
 # Checks ----------------------------------------------------------------------------------
 
-#' Check that a workspace fits the data
+#' Check that the gates fit the samples
 #'
-#' A workspace is kept separate from the data, so nothing ties the two together
-#' until gates are evaluated. `check_workspace()` checks them up front:
+#' Gates name channels and samples, which nothing ties to the samples until
+#' gates are evaluated. `check_data()` checks them up front:
 #'
 #' * every channel used by a gate exists in every sample (an error otherwise);
 #' * gates adjusted for single samples (see [adjust_gate()]) name samples that
@@ -305,21 +301,18 @@ get_mfi <- function(data, ..., populations = NULL, statistic = c("median", "mean
 #'   adjustment silently stops applying.
 #'
 #' Analysis functions check channels themselves before reading events; call
-#' `check_workspace()` on the full data set after reading files or building a
-#' workspace.
+#' `check_data()` on the full data after reading new files.
 #'
-#' @param data A tibble of samples from [read_fcs()].
-#' @param workspace A workspace from [new_workspace()]. `NULL` uses the workspace attached
-#'   to `data` with [set_workspace()].
+#' @param data Data from [cyto_data()].
 #' @returns `data`, invisibly, so it can be used in a pipe.
 #' @examples
 #' \dontrun{
-#' samples <- samples |> set_workspace(read_workspace("workspace")) |> check_workspace()
+#' workspace <- cyto_data(fcs) |> add_gate(...) |> check_data()
 #' }
 #' @export
-check_workspace <- function(data, workspace = NULL) {
+check_data <- function(data) {
   data <- check_samples(data)
-  workspace <- resolve_workspace(data, workspace)
+  workspace <- resolve_workspace(data)
   validate_workspace(workspace)
   compensate(data, workspace)
   check_gate_channels(data, workspace, workspace$gates$gate)
@@ -334,7 +327,7 @@ check_workspace <- function(data, workspace = NULL) {
     ))
   }
   cli::cli_inform(c(
-    "v" = "Workspace fits the data: {nrow(workspace$gates)} gate{?s} on {length(unique(c(workspace$gates$x, stats::na.omit(workspace$gates$y))))} channel{?s} in {nrow(data)} sample{?s}."
+    "v" = "The gates fit the samples: {nrow(workspace$gates)} gate{?s} on {length(unique(c(workspace$gates$x, stats::na.omit(workspace$gates$y))))} channel{?s} in {nrow(data)} sample{?s}."
   ))
   invisible(data)
 }
@@ -360,7 +353,7 @@ check_gate_channels <- function(data, workspace, gates, call = rlang::caller_env
   if (length(problems) > 0) {
     cli::cli_abort(
       c(
-        "The workspace uses channels that some samples don't have.",
+        "The gates use channels that some samples don't have.",
         stats::setNames(problems, rep("x", length(problems))),
         "i" = "See the channels of the samples with {.fn get_channels}."
       ),

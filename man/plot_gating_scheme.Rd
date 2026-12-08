@@ -10,14 +10,13 @@ plot_gating_scheme(
   rows = NULL,
   steps = NULL,
   ncol = NULL,
-  workspace = NULL,
   width = 40,
   height = 40,
   ...
 )
 }
 \arguments{
-\item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}.}
+\item{data}{Data from \code{\link[=cyto_data]{cyto_data()}}.}
 
 \item{population}{\code{NULL} for the whole tree, or a population name or path (see
 \code{\link[=get_frequencies]{get_frequencies()}}) for one path.}
@@ -32,9 +31,6 @@ to leave out scatter and live/dead gates.}
 each level of the tree in one row; a number wraps all panels into one
 grid of \code{ncol} columns, read row by row, level after level. Not with
 \code{rows}, where the panels are the columns.}
-
-\item{workspace}{A workspace from \code{\link[=new_workspace]{new_workspace()}}. \code{NULL} uses the workspace attached
-to \code{data} with \code{\link[=set_workspace]{set_workspace()}}.}
 
 \item{width, height}{Panel size in mm. Below about 40 mm, gate names of
 quadrant gates may not fit; pass \code{gate_names = FALSE} then.}
@@ -57,7 +53,7 @@ population shown. All samples in \code{data} are pooled, each counting equally
 \details{
 \itemize{
 \item With \code{population = NULL}, the whole gating tree: one row per level of the
-tree, so every population of the workspace can be traced back to all events.
+tree, so every population can be traced back to all events.
 \item With a population, only its path: one panel per step, from all events to
 this population, showing only the gates on the path.
 }
@@ -71,12 +67,12 @@ quadrants of a quadrant gate, are drawn in one panel.
 }
 \examples{
 \dontrun{
-plot_gating_scheme(samples)
-plot_gating_scheme(samples, population = "Tregs", ncol = 3)
-plot_gating_scheme(samples, population = "Tregs", rows = condition)
-plot_gating_scheme(samples, population = "Tregs",
+plot_gating_scheme(workspace)
+plot_gating_scheme(workspace, population = "Tregs", ncol = 3)
+plot_gating_scheme(workspace, population = "Tregs", rows = condition)
+plot_gating_scheme(workspace, population = "Tregs",
                    steps = c("CD3+", "CD4+Foxp3+"), rows = sample)
-samples |>
+workspace |>
   dplyr::filter(sample == "donor_3") |>
   plot_gating_scheme()
 }

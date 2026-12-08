@@ -13,8 +13,8 @@ get_channels(data)
 A tibble with one row per sample and channel and the columns
 \code{sample}, \code{index}, \code{name}, \code{marker}, \code{detector}, \code{type} (\code{"scatter"},
 \code{"fluorescence"} or \code{"time"}), \code{range} and \code{compensated} (whether the
-detector is compensated: by the attached workspace's matrix, or without
-a workspace by the file's).
+detector has spillover from or into another detector: in the data's
+matrix, or for plain samples in the file's).
 }
 \description{
 Lists the channels of each sample. Channels are addressed by \code{name} in

@@ -1,6 +1,9 @@
 # Plan: compensation in the workspace
 
-Status: done (2026-11-29), all seven steps. Still open: validation on real
+Status: done (2026-11-29), all seven steps.
+Since 2026-12-08 the spillover table is sparse and the workspace is code,
+not CSV files (see dev/workspace-code-plan.md); the CSV parts below are
+history. Still open: validation on real
 single-stain controls (dev/validation-todo.md), a scatter gate for controls
 in the gadget, and the items under "Open for later".
 

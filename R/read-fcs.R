@@ -11,10 +11,10 @@
 #' channels and markers of each sample.
 #'
 #' A spillover matrix stored in a file (keyword `$SPILLOVER`, `SPILL` or
-#' `SPILLOVER`) is read with it. Compensation is part of the workspace: a new
-#' workspace copies the files' matrix, and every sample is compensated with
-#' the workspace's matrix (see [adjust_compensation()]). Without a workspace,
-#' each file's own matrix is used.
+#' `SPILLOVER`) is read with it. Plain samples are compensated with each
+#' file's own matrix. [cyto_data()] makes them the data of an analysis, which
+#' starts from the files' matrix and holds one for all samples (see
+#' [adjust_compensation()]).
 #'
 #' FCS 3.0, 3.1 and 3.2 files in list mode are supported, with float, double
 #' or integer data. Spectral data must be unmixed before export.
@@ -25,7 +25,7 @@
 #'   example `c("TUBE NAME", "EXPERIMENT NAME")`. Matched case-insensitively;
 #'   column names are made syntactic (`TUBE NAME` becomes `tube_name`).
 #'
-#' @returns A cytometry tibble (see [set_workspace()]) with one row per file and
+#' @returns A cytometry tibble (see [cyto_data()]) with one row per file and
 #'   the columns:
 #'   * `sample`: file name without extension.
 #'   * `events`: the event data, a lazy events vector (see [is_events()]).
@@ -151,8 +151,8 @@ check_samples <- function(data, arg = rlang::caller_arg(data), call = rlang::cal
 #' @returns A tibble with one row per sample and channel and the columns
 #'   `sample`, `index`, `name`, `marker`, `detector`, `type` (`"scatter"`,
 #'   `"fluorescence"` or `"time"`), `range` and `compensated` (whether the
-#'   detector is compensated: by the attached workspace's matrix, or without
-#'   a workspace by the file's).
+#'   detector has spillover from or into another detector: in the data's
+#'   matrix, or for plain samples in the file's).
 #' @examples
 #' \dontrun{
 #' read_fcs("path/to/fcs_files") |> get_channels()
@@ -160,7 +160,7 @@ check_samples <- function(data, arg = rlang::caller_arg(data), call = rlang::cal
 #' @export
 get_channels <- function(data) {
   data <- check_samples(data)
-  data <- compensate(data, attr(data, "workspace", exact = TRUE))
+  data <- compensate(data, data_entries(data))
   recs <- vctrs::vec_data(data$events)
   rows <- lapply(seq_along(recs), function(i) {
     e <- recs[[i]]
@@ -173,7 +173,7 @@ get_channels <- function(data) {
       detector = ch$detector,
       type = ch$type,
       range = ch$range,
-      compensated = ch$detector %in% colnames(e$comp)
+      compensated = ch$detector %in% spilling_detectors(e$comp)
     )
   })
   vctrs::vec_rbind(!!!rows)
@@ -186,27 +186,26 @@ get_channels <- function(data) {
 #' channel. Values are compensated (see [adjust_compensation()]) and on the
 #' linear scale.
 #'
-#' @param data A tibble of samples from [read_fcs()].
+#' @param data Data from [cyto_data()], or plain samples from [read_fcs()]
+#'   (each compensated with its file's own matrix; no `population`).
 #' @param ... Channels to return, as names or strings (see [get_channels()]). If
 #'   empty, all channels.
 #' @param population Return only the events of `population`: a population name or a
 #'   path of gates (see [get_frequencies()]).
-#' @param workspace A workspace from [new_workspace()]. `NULL` uses the workspace attached
-#'   to `data` with [set_workspace()].
 #' @param max_events Maximum number of events per sample (within `population`,
 #'   if given). Larger samples are thinned to evenly spaced events, which is
 #'   deterministic and keeps events from the whole acquisition.
 #' @returns A tibble.
 #' @examples
 #' \dontrun{
-#' samples |> get_events(CD4, CD8, max_events = 10000)
-#' samples |> get_events(CD25, Ctla4, workspace = workspace, population = "Tregs")
+#' fcs |> get_events(CD4, CD8, max_events = 10000)
+#' workspace |> get_events(CD25, Ctla4, population = "Tregs")
 #' }
 #' @export
-get_events <- function(data, ..., population = NULL, max_events = Inf, workspace = NULL) {
+get_events <- function(data, ..., population = NULL, max_events = Inf) {
   data <- check_samples(data)
   keys <- vapply(rlang::ensyms(...), rlang::as_string, character(1))
-  workspace <- resolve_workspace(data, workspace, required = !is.null(population))
+  workspace <- resolve_workspace(data, required = !is.null(population))
   data <- compensate(data, workspace)
   masks <- population_masks(data, workspace, population)
   collect_events(data, keys, max_events, masks = masks)
@@ -218,7 +217,7 @@ population_masks <- function(data, workspace, population, call = rlang::caller_e
     return(NULL)
   }
   if (is.null(workspace)) {
-    cli::cli_abort("{.arg population} needs a {.arg workspace}.", call = call)
+    cli::cli_abort(c("{.arg population} needs data with gates.", "i" = "Make the samples data with {.fn cyto_data}."), call = call)
   }
   workspace <- check_workspace_arg(workspace, call = call)
   p <- resolve_population(workspace, population, call = call)

@@ -1,12 +1,13 @@
 # Cytometry tibbles -------------------------------------------------------------------
 #
-# read_fcs() returns a `cyto_tbl`: a tibble of samples that can carry a workspace
-# as an attribute, like sf carries geometry. dplyr verbs keep the workspace
-# (dplyr_reconstruct() copies attributes); bind_rows() keeps it only if all
-# inputs carry the same workspace. A tibble that loses its `events` column is no
-# longer a cyto_tbl. Operations outside dplyr (base merge(), grouping) may drop
-# the workspace; functions then fail with "no workspace" rather than silently
-# working without one.
+# read_fcs() returns a `cyto_tbl`: a tibble of samples. cyto_data() makes it
+# data, by attaching the entries (gates, populations, channel settings,
+# compensation; see workspace.R) as an attribute, like sf carries geometry.
+# dplyr verbs keep the entries (dplyr_reconstruct() copies attributes);
+# bind_rows() keeps them only if all inputs carry the same entries. A tibble
+# that loses its `events` column is no longer a cyto_tbl. Operations outside
+# dplyr (base merge(), grouping) may drop the entries; functions then fail
+# rather than silently working without them.
 
 new_cyto_tbl <- function(x, workspace = NULL) {
   x <- tibble::new_tibble(x, class = "cyto_tbl")
@@ -14,108 +15,171 @@ new_cyto_tbl <- function(x, workspace = NULL) {
   x
 }
 
-#' Attach a workspace to samples
-#'
-#' A tibble of samples from [read_fcs()] can carry a workspace, so the whole
-#' analysis lives in one object: [plot_events()], [get_frequencies()],
-#' [get_mfi()], [get_events()] and [plot_gating_scheme()] use the attached
-#' workspace unless a `workspace` is passed explicitly. The workspace stays attached
-#' through dplyr verbs such as `filter()`, `mutate()`, `arrange()` and joins,
-#' and the tibble's header shows it.
-#'
-#' * `set_workspace()` attaches a workspace, replacing any attached one; `NULL`
-#'   detaches it. A folder path reads the workspace saved there with
-#'   [read_workspace()]. Swapping workspaces is how alternative analyses are
-#'   compared.
-#' * `get_workspace()` returns the attached workspace, for example to save it with
-#'   [write_workspace()] or to add gates to it.
-#'
-#' `bind_rows()` keeps the workspace only if all tibbles carry the same one, and
-#' fails otherwise. `group_by()` drops it; reattach it with `set_workspace()`.
-#'
-#' @param data A tibble of samples from [read_fcs()].
-#' @param workspace A workspace from [new_workspace()], the folder of a saved
-#'   workspace (see [write_workspace()]), or `NULL`.
-#' @returns `set_workspace()` returns `data` with the workspace attached.
-#'   `get_workspace()` returns the workspace, or `NULL` if none is attached.
-#' @examples
-#' \dontrun{
-#' samples <- read_fcs("fcs_files") |> set_workspace("workspace_v1")
-#' get_frequencies(samples)
-#'
-#' # Gate verbs change the attached workspace directly
-#' samples <- samples |> add_gate("CD25+", gate_interval(CD25, min = 2000))
-#' }
-#' @export
-set_workspace <- function(data, workspace) {
-  data <- check_samples(data)
-  if (is.character(workspace)) {
-    workspace <- read_workspace(workspace)
-  } else if (!is.null(workspace)) {
-    workspace <- check_workspace_arg(workspace)
-  }
-  new_cyto_tbl(data, workspace)
+# The entries of data from cyto_data(), or NULL for plain samples.
+data_entries <- function(data) {
+  attr(data, "workspace", exact = TRUE)
 }
 
-#' @rdname set_workspace
+is_cyto_data <- function(x) {
+  is.data.frame(x) && is_events(x$events) && !is.null(data_entries(x))
+}
+
+#' Start an analysis: data from samples
+#'
+#' `cyto_data()` turns a tibble of samples from [read_fcs()] into the data of
+#' an analysis: the samples together with everything decided by hand, the
+#' compensation, the channel settings, the gates and the populations. The
+#' verbs ([adjust_spillover()], [adjust_channel()], [add_gate()],
+#' [adjust_gate()], [add_population()], ...) add these entries, and
+#' [cyto_gadget()] prints the code that builds the data, to paste into the
+#' script:
+#'
+#' ```r
+#' fcs <- read_fcs("fcs_files", keywords = "TUBE NAME")
+#'
+#' # Data from cyto_gadget(workspace)
+#' workspace <-
+#'   cyto_data(fcs) |>
+#'   adjust_channel(CD4, w = 0.762) |>
+#'   add_gate("Cells", gate_polygon(FSC_A, SSC_A, data.frame(
+#'     x = c(58200, 47380, 52790, 126700),
+#'     y = c(48000, 22750, 8926, 7724)
+#'   ))) |>
+#'   add_population("Cells", "Cells")
+#'
+#' # cyto_gadget(workspace)
+#'
+#' get_frequencies(workspace)
+#' ```
+#'
+#' The data object is what FlowJo calls a workspace (samples plus gates), so
+#' `workspace` is a good name for the variable. It is still a tibble of
+#' samples: dplyr verbs such as `filter()`, `mutate()` and joins keep the
+#' entries, and the tibble's header shows them. `bind_rows()` keeps them
+#' only if all tibbles carry the same entries. To compare alternative
+#' analyses, make a second data object (`workspace_2 <- cyto_data(fcs) |>
+#' ...`).
+#'
+#' `cyto_data()` adds nothing but the compensation: no channel widths are
+#' estimated, so the same code gives the same data, also after a sample is
+#' added. [cyto_gadget()] estimates the widths of channels without a setting
+#' when it opens, and its code records them.
+#'
+#' @param samples A tibble of samples from [read_fcs()], without entries.
+#'   The code [cyto_gadget()] prints repeats it as it was given here; give it
+#'   as a variable (`cyto_data(fcs)`).
+#' @param spillover The compensation to start from: `"files"` takes the
+#'   matrix stored in the FCS files (`$SPILLOVER`), and stops if the files
+#'   hold different ones; a sample name takes that sample's matrix; `"none"`
+#'   starts uncompensated; a matrix starts with that matrix. Change single
+#'   values with [adjust_spillover()].
+#' @returns The samples as data, a tibble of class `cyto_tbl` with entries.
+#' @seealso [cyto_gadget()], [adjust_compensation()], [add_gate()]
+#' @examples
+#' \dontrun{
+#' fcs <- read_fcs("fcs_files")
+#' workspace <- cyto_data(fcs)
+#' workspace <- cyto_data(fcs, spillover = "none")
+#' }
 #' @export
-get_workspace <- function(data) {
-  data <- check_samples(data)
-  workspace <- attr(data, "workspace", exact = TRUE)
+cyto_data <- function(samples, spillover = "files") {
+  input <- substitute(samples)
+  if (is_cyto_data(samples)) {
+    cli::cli_abort(c(
+      "{.arg samples} is data already.",
+      "i" = "Start from the samples {.fn read_fcs} returns."
+    ))
+  }
+  samples <- check_samples(samples)
+  workspace <- new_workspace()
+  workspace$input <- input
+  workspace <- set_spillover_start(workspace, samples, spillover)
+  new_cyto_tbl(samples, workspace)
+}
+
+# Set the compensation entries start from, and the spillover to it: "files",
+# "none", a sample name or a matrix (which starts from "none", so all its
+# values are entries of their own).
+set_spillover_start <- function(workspace, samples, spillover, call = rlang::caller_env()) {
+  if (is.matrix(spillover)) {
+    workspace$start <- "none"
+    workspace$start_spillover <- empty_spillover()
+    workspace$spillover <- spillover_table(check_spillover(spillover, call = call))
+    return(workspace)
+  }
+  if (!rlang::is_string(spillover)) {
+    cli::cli_abort("{.arg spillover} must be {.val files}, {.val none}, a sample name, or a matrix.", call = call)
+  }
+  m <- if (spillover == "files") start_spillover(samples, NULL, call = call) else start_spillover(samples, spillover, call = call)
+  workspace$start <- spillover
+  workspace$start_spillover <- spillover_table(m)
+  workspace$spillover <- workspace$start_spillover
   workspace
 }
 
-# The workspace to use: explicit, else attached, else NULL (or an error if
-# required).
-resolve_workspace <- function(data, workspace, required = TRUE, call = rlang::caller_env()) {
-  workspace <- workspace %||% attr(data, "workspace", exact = TRUE)
-  if (is.null(workspace)) {
-    if (required) {
-      cli::cli_abort(
-        c(
-          "No workspace to use.",
-          "i" = "Attach one with {.code set_workspace(data, workspace)} or pass {.arg workspace}."
-        ),
-        call = call
-      )
-    }
-    return(NULL)
+# The entries to use: those of the data, else NULL (or an error if required).
+resolve_workspace <- function(data, required = TRUE, call = rlang::caller_env()) {
+  workspace <- data_entries(data)
+  if (is.null(workspace) && required) {
+    cli::cli_abort(
+      c(
+        "{.arg data} has no gates: these are plain samples.",
+        "i" = "Make them data first: {.code workspace <- cyto_data(samples)}."
+      ),
+      call = call
+    )
   }
-  check_workspace_arg(workspace, call = call)
+  workspace
 }
 
 #' @importFrom pillar tbl_sum
 #' @export
 tbl_sum.cyto_tbl <- function(x, ...) {
-  workspace <- attr(x, "workspace", exact = TRUE)
+  workspace <- data_entries(x)
   times <- if (cli::is_utf8_output()) " \u00d7 " else " x "
+  size <- paste0(format(nrow(x), big.mark = ","), times, ncol(x))
+  if (is.null(workspace)) {
+    return(c("Cytometry samples" = size))
+  }
   c(
-    "A cytometry tibble" = paste0(format(nrow(x), big.mark = ","), times, ncol(x)),
-    "Workspace" = if (is.null(workspace)) "none (attach one with `set_workspace()`)" else workspace_summary(workspace)
+    "Cytometry data" = size,
+    "Gates" = workspace_summary(workspace),
+    "Compensation" = compensation_summary(workspace)
   )
+}
+
+#' @export
+print.cyto_tbl <- function(x, ...) {
+  NextMethod()
+  workspace <- data_entries(x)
+  if (!is.null(workspace) && nrow(workspace$populations) > 0) {
+    cat("\n")
+    print(gating_tree(workspace))
+  }
+  invisible(x)
 }
 
 workspace_summary <- function(workspace) {
   pops <- unique(workspace$populations$population)
   n_gates <- nrow(workspace$gates)
-  shown <- if (length(pops) > 4) c(pops[1:4], "...") else pops
+  n_over <- length(unique(stats::na.omit(workspace$vertices$sample)))
   paste0(
     n_gates, " gate", if (n_gates == 1) "" else "s", ", ",
     length(pops), " population", if (length(pops) == 1) "" else "s",
-    if (length(pops) > 0) paste0(" (", paste(shown, collapse = ", "), ")") else ""
+    if (n_over > 0) sprintf(", adjusted for %d sample%s", n_over, if (n_over == 1) "" else "s") else ""
   )
 }
 
 # dplyr -------------------------------------------------------------------------------
 
-# A data frame derived from `template`: a cyto_tbl with its workspace while it
+# A data frame derived from `template`: a cyto_tbl with its entries while it
 # has an events column, otherwise a plain tibble.
 cyto_restore <- function(data, template) {
   if (!"events" %in% names(data) || !is_events(data$events)) {
     attr(data, "workspace") <- NULL
     return(tibble::as_tibble(data))
   }
-  new_cyto_tbl(data, attr(template, "workspace", exact = TRUE))
+  new_cyto_tbl(data, data_entries(template))
 }
 
 #' @exportS3Method dplyr::dplyr_reconstruct
@@ -140,8 +204,8 @@ common_workspace <- function(x, y, x_arg = "", y_arg = "") {
   }
   cli::cli_abort(
     c(
-      "Can't combine samples with different workspaces.",
-      "i" = "Attach the same workspace to both with {.fn set_workspace}, or detach with {.code set_workspace(data, NULL)}."
+      "Can't combine data with different entries.",
+      "i" = "Combine the samples from {.fn read_fcs} first, then make them data with {.fn cyto_data}."
     ),
     call = NULL
   )
@@ -154,37 +218,37 @@ vec_ptype2.cyto_tbl.cyto_tbl <- function(x, y, ...) {
 
 #' @exportS3Method vctrs::vec_ptype2
 vec_ptype2.cyto_tbl.tbl_df <- function(x, y, ...) {
-  new_cyto_tbl(vctrs::tib_ptype2(x, y, ...), attr(x, "workspace", exact = TRUE))
+  new_cyto_tbl(vctrs::tib_ptype2(x, y, ...), data_entries(x))
 }
 
 #' @exportS3Method vctrs::vec_ptype2
 vec_ptype2.tbl_df.cyto_tbl <- function(x, y, ...) {
-  new_cyto_tbl(vctrs::tib_ptype2(x, y, ...), attr(y, "workspace", exact = TRUE))
+  new_cyto_tbl(vctrs::tib_ptype2(x, y, ...), data_entries(y))
 }
 
 #' @exportS3Method vctrs::vec_ptype2
 vec_ptype2.cyto_tbl.data.frame <- function(x, y, ...) {
-  new_cyto_tbl(vctrs::tib_ptype2(x, y, ...), attr(x, "workspace", exact = TRUE))
+  new_cyto_tbl(vctrs::tib_ptype2(x, y, ...), data_entries(x))
 }
 
 #' @exportS3Method vctrs::vec_ptype2
 vec_ptype2.data.frame.cyto_tbl <- function(x, y, ...) {
-  new_cyto_tbl(vctrs::tib_ptype2(x, y, ...), attr(y, "workspace", exact = TRUE))
+  new_cyto_tbl(vctrs::tib_ptype2(x, y, ...), data_entries(y))
 }
 
 #' @exportS3Method vctrs::vec_cast
 vec_cast.cyto_tbl.cyto_tbl <- function(x, to, ...) {
-  new_cyto_tbl(vctrs::tib_cast(x, to, ...), attr(to, "workspace", exact = TRUE))
+  new_cyto_tbl(vctrs::tib_cast(x, to, ...), data_entries(to))
 }
 
 #' @exportS3Method vctrs::vec_cast
 vec_cast.cyto_tbl.tbl_df <- function(x, to, ...) {
-  new_cyto_tbl(vctrs::tib_cast(x, to, ...), attr(to, "workspace", exact = TRUE))
+  new_cyto_tbl(vctrs::tib_cast(x, to, ...), data_entries(to))
 }
 
 #' @exportS3Method vctrs::vec_cast
 vec_cast.cyto_tbl.data.frame <- function(x, to, ...) {
-  new_cyto_tbl(vctrs::tib_cast(x, to, ...), attr(to, "workspace", exact = TRUE))
+  new_cyto_tbl(vctrs::tib_cast(x, to, ...), data_entries(to))
 }
 
 #' @exportS3Method vctrs::vec_cast

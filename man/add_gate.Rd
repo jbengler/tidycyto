@@ -13,9 +13,7 @@ adjust_gate(x, name, gate, sample = NULL)
 remove_gate(x, name)
 }
 \arguments{
-\item{x}{A workspace from \code{\link[=new_workspace]{new_workspace()}}, or a tibble of samples: then the
-workspace attached with \code{\link[=set_workspace]{set_workspace()}} is updated (a new one is started from
-the samples if none is attached), and the samples are returned.}
+\item{x}{Data from \code{\link[=cyto_data]{cyto_data()}}.}
 
 \item{name}{Gate name. For quadrant gates, \code{NULL} (names from
 \code{\link[=gate_quadrant]{gate_quadrant()}}) or four names. For \code{adjust_gate()} on a quadrant gate,
@@ -29,12 +27,11 @@ the same type and channels.}
 \code{\link[=read_fcs]{read_fcs()}}) to adjust the gate for. \code{NULL} changes the default shape.}
 }
 \value{
-The updated workspace, or the samples with the updated workspace
-attached.
+\code{x}, updated.
 }
 \description{
 \itemize{
-\item \code{add_gate()} adds a gate to a workspace. Quadrant gates add four gates.
+\item \code{add_gate()} adds a gate. Quadrant gates add four gates.
 \item \code{adjust_gate()} changes the shape of a gate, for all samples or, with
 \code{sample}, only for some. Per-sample shapes cover samples that need a
 nudged gate, for example after a shift between batches.
@@ -42,8 +39,10 @@ nudged gate, for example after a shift between batches.
 }
 }
 \examples{
-g <- new_workspace() |>
+\dontrun{
+workspace <-
+  cyto_data(fcs) |>
   add_gate("CD4+", gate_interval(CD4, min = 3000)) |>
   adjust_gate("CD4+", gate_interval(CD4, min = 4000), sample = "donor_7")
-g$vertices
+}
 }

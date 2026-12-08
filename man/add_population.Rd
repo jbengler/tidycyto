@@ -10,9 +10,7 @@ add_population(x, name, path)
 remove_population(x, name)
 }
 \arguments{
-\item{x}{A workspace from \code{\link[=new_workspace]{new_workspace()}}, or a tibble of samples: then the
-workspace attached with \code{\link[=set_workspace]{set_workspace()}} is updated (a new one is started from
-the samples if none is attached), and the samples are returned.}
+\item{x}{Data from \code{\link[=cyto_data]{cyto_data()}}.}
 
 \item{name}{Name of the population, for example \code{"Tregs"}.}
 
@@ -20,8 +18,7 @@ the samples if none is attached), and the samples are returned.}
 a character vector of gate names.}
 }
 \value{
-The updated workspace, or the samples with the updated workspace
-attached.
+\code{x}, updated.
 }
 \description{
 A population is a path through gates, read from left to right: each gate is
@@ -34,9 +31,12 @@ always defined. Populations that share the first steps of their paths form
 the gating tree.
 }
 \examples{
-new_workspace() |>
+\dontrun{
+workspace <-
+  cyto_data(fcs) |>
   add_gate("CD4+", gate_interval(CD4, min = 3000)) |>
   add_gate("Foxp3+", gate_interval(Foxp3, min = 800)) |>
   add_population("Tregs", "CD4+ > Foxp3+") |>
   add_population("Tconv", "CD4+ > !Foxp3+")
+}
 }

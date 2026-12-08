@@ -54,7 +54,7 @@ test_that("the file's spillover matrix is read and used without a workspace", {
   expect_equal(get_events(s, FL2_A)$FL2_A, m[, 4], tolerance = 1e-4)
   expect_equal(get_channels(s)$compensated, c(FALSE, FALSE, TRUE, TRUE, FALSE))
   # A workspace decides: here, no compensation.
-  off <- set_workspace(s, new_workspace(s, spillover = "none"))
+  off <- attach_ws(s, new_workspace(s, spillover = "none"))
   expect_null(get_spillover(off))
   expect_equal(get_events(off, FL2_A)$FL2_A, raw[, 4], tolerance = 1e-4)
   expect_false(any(get_channels(off)$compensated))

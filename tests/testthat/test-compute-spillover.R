@@ -74,7 +74,7 @@ test_that("controls can be restricted to a population, such as a scatter gate", 
   ws <- new_workspace() |>
     add_gate("Beads", gate_rectangle(FSC_A, SSC_A, xmin = 1e5 + 500)) |>
     add_population("Beads", "Beads")
-  m <- compute_spillover(controls, population = "Beads", workspace = ws)
+  m <- compute_spillover(controls, population = "Beads", data = attach_ws(controls, ws))
   expect_lt(max(abs(unclass(m) - true_spill())), 0.005)
   expect_true(all(attr(m, "controls")$positive < 2000 * 0.05))
 })

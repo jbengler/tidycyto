@@ -8,7 +8,6 @@ plot_events(
   data,
   x,
   y = NULL,
-  workspace = NULL,
   population = NULL,
   color = NULL,
   gates = TRUE,
@@ -26,15 +25,14 @@ plot_events(
 )
 }
 \arguments{
-\item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}, usually filtered to the
-samples you want to show.}
+\item{data}{Data from \code{\link[=cyto_data]{cyto_data()}}, usually filtered to the samples you
+want to show: its gates are drawn, and its channel settings used for the
+axes. Plain samples from \code{\link[=read_fcs]{read_fcs()}} work too, for a quick look: each
+is compensated with its file's own matrix, axes are estimated from the
+events, and there are no gates.}
 
 \item{x, y}{Channels to plot, as names or strings (see \code{\link[=get_channels]{get_channels()}}). Omit
 \code{y} for a histogram.}
-
-\item{workspace}{A workspace from \code{\link[=new_workspace]{new_workspace()}}. Its gates are drawn, and its
-channel transforms are used for the axes. \code{NULL} uses the workspace attached
-to \code{data} with \code{\link[=set_workspace]{set_workspace()}}, if any.}
 
 \item{population}{The population to plot: a population name or a path of gates
 such as \code{"Cells > Live"} (see \code{\link[=get_frequencies]{get_frequencies()}}). \code{NULL} plots all
@@ -63,7 +61,7 @@ samples.}
 it).}
 
 \item{x_transform, y_transform}{Axis transform: \code{"auto"} (the channel's
-transform in \code{workspace}, see \code{\link[=adjust_channel]{adjust_channel()}}, otherwise that of a drawn
+transform in the data, see \code{\link[=adjust_channel]{adjust_channel()}}, otherwise that of a drawn
 gate, otherwise logicle with \code{w} estimated from the data for fluorescence
 and linear for scatter and time),
 \code{"logicle"}, \code{"arcsinh"}, \code{"linear"}, or a transform object from
@@ -72,7 +70,7 @@ and linear for scatter and time),
 \item{x_decades, y_decades}{Trim a biexponential axis to \code{c(neg, pos)}
 decades: the axis runs from \code{-10^neg} to \code{10^pos}, see \code{\link[=decades]{decades()}}.
 \code{neg = 0} starts the axis at zero; \code{NA} keeps the default end. \code{NULL}
-uses the channel's range in the workspace (see \code{\link[=adjust_channel]{adjust_channel()}}), or the
+uses the channel's range in the data (see \code{\link[=adjust_channel]{adjust_channel()}}), or the
 full range.}
 
 \item{max_events}{Maximum number of events per sample, see \code{\link[=get_events]{get_events()}}.}

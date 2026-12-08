@@ -36,11 +36,13 @@
 #' @param positive Fraction of the brightest events (in the primary detector)
 #'   taken as positive.
 #' @param population Optionally, a population to restrict all controls to,
-#'   such as a scatter gate on beads or lymphocytes, from `workspace`.
-#' @param workspace A workspace defining `population`.
+#'   such as a scatter gate on beads or lymphocytes: from the gates of
+#'   `data`, or, without `data`, of `controls` (made data with
+#'   [cyto_data()]).
+#' @param data Data from [cyto_data()] with the gates `population` uses.
 #'
 #' @returns A spillover matrix with detector names, for
-#'   [adjust_compensation()]. Its attribute `"controls"` describes what was
+#'   [adjust_compensation()], rounded to four significant digits. Its attribute `"controls"` describes what was
 #'   used: per control the primary detector, the numbers of positive and
 #'   negative events, and the separation between them (in standard
 #'   deviations of the negative population; at least 5 are required).
@@ -49,12 +51,13 @@
 #' controls <- read_fcs("controls")
 #' m <- compute_spillover(controls)
 #' attr(m, "controls")
-#' samples <- samples |> adjust_compensation(m)
+#' workspace <- workspace |> adjust_compensation(m)
 #' plot_compensation(samples)
 #' }
 #' @export
 compute_spillover <- function(controls, primary = NULL, negative = NULL, positive = 0.05,
-                              population = NULL, workspace = NULL) {
+                              population = NULL, data = NULL) {
+  workspace <- if (is.null(data)) NULL else resolve_workspace(check_samples(data))
   a <- analyse_controls(controls, primary, negative, positive, population, workspace)
   bad <- a$controls[!is.na(a$controls$problem), , drop = FALSE]
   if (nrow(bad) > 0) {
@@ -70,7 +73,9 @@ compute_spillover <- function(controls, primary = NULL, negative = NULL, positiv
       "i" = "The computed matrix leaves {cli::qty(a$uncovered)}{?it/them} uncompensated."
     ))
   }
-  m <- check_spillover(a$matrix)
+  # Four significant digits: far more than the method's precision, and short
+  # to print.
+  m <- check_spillover(signif(a$matrix, 4))
   attr(m, "controls") <- a$controls[c("sample", "detector", "positive", "negative", "separation")]
   m
 }
@@ -79,7 +84,7 @@ compute_spillover <- function(controls, primary = NULL, negative = NULL, positiv
 # control's primary detector, its positive and negative events (with the
 # cut-offs, for plots), its separation and any problem, and the matrix from
 # the controls without problems. Used by compute_spillover() and the
-# compensation tab of edit_workspace().
+# compensation tab of cyto_gadget().
 analyse_controls <- function(controls, primary = NULL, negative = NULL, positive = 0.05,
                              population = NULL, workspace = NULL, call = rlang::caller_env()) {
   controls <- check_samples(controls, call = call)
@@ -104,7 +109,7 @@ analyse_controls <- function(controls, primary = NULL, negative = NULL, positive
   masks <- if (is.null(population)) {
     NULL
   } else {
-    population_masks(raw, resolve_workspace(controls, workspace, call = call), population, call = call)
+    population_masks(raw, workspace %||% resolve_workspace(controls, call = call), population, call = call)
   }
   events <- lapply(seq_along(recs), function(i) {
     m <- event_matrix(vctrs::vec_data(raw$events)[[i]])[, fluor, drop = FALSE]

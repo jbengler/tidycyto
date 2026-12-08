@@ -8,7 +8,7 @@
 
 #' Gates
 #'
-#' Gates describe a region in one or two channels. They are added to a workspace
+#' Gates describe a region in one or two channels. They are added to the data
 #' with [add_gate()] and combined into populations with [add_population()].
 #'
 #' * `gate_polygon()`: any polygon, the most common gate.
@@ -20,7 +20,16 @@
 #' Coordinates are given in linear data units, as in [get_events()]. A gate is
 #' evaluated in the display space it was drawn in: a polygon is straight-edged
 #' on the axis transforms given here, or, if `NULL`, on the channel transforms
-#' of the workspace it is added to.
+#' of the data it is added to.
+#'
+#' Which events are inside:
+#'
+#' * polygon: by the even-odd rule, in the gate's display space; the edge from
+#'   the last corner back to the first closes it.
+#' * rectangle: `xmin <= x < xmax` and `ymin <= y < ymax`.
+#' * interval: `min <= x < max`.
+#' * quadrant: right of the centre if `x >= center[1]`, above it if
+#'   `y >= center[2]`.
 #'
 #' @param x,y Channels, as names or strings (see [get_channels()]).
 #' @param vertices Polygon corners: a data frame or matrix with two columns
@@ -33,7 +42,7 @@
 #'   channels, such as `"CD4+CD8+"`.
 #' @param x_transform,y_transform Transforms the gate was drawn in, from
 #'   [transform_logicle()] or [transform_arcsinh()], or `"linear"`. `NULL`
-#'   uses the channel transform of the workspace.
+#'   uses the channel transform of the data.
 #'
 #' @returns A gate object.
 #' @examples

@@ -4,28 +4,19 @@
 \alias{get_mfi}
 \title{Get median fluorescence intensities}
 \usage{
-get_mfi(
-  data,
-  ...,
-  populations = NULL,
-  statistic = c("median", "mean"),
-  workspace = NULL
-)
+get_mfi(data, ..., populations = NULL, statistic = c("median", "mean"))
 }
 \arguments{
-\item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}.}
+\item{data}{Data from \code{\link[=cyto_data]{cyto_data()}}.}
 
 \item{...}{Markers (channels) to summarise, as names or strings (see
 \code{\link[=get_channels]{get_channels()}}). Leave empty for all channels.}
 
 \item{populations}{Populations (see \code{\link[=add_population]{add_population()}}) or paths of gates
 such as \code{"Cells > Live > CD3+"}. \code{NULL} returns all populations of the
-workspace.}
+data.}
 
 \item{statistic}{\code{"median"} (the usual MFI) or \code{"mean"}.}
-
-\item{workspace}{A workspace from \code{\link[=new_workspace]{new_workspace()}}. \code{NULL} uses the workspace attached
-to \code{data} with \code{\link[=set_workspace]{set_workspace()}}.}
 }
 \value{
 A tibble with the sample metadata and the columns \code{population},
@@ -39,9 +30,9 @@ Values are compensated and on the linear scale.
 }
 \examples{
 \dontrun{
-get_mfi(samples, CD25, Ctla4, populations = c("Tregs", "Tconv"))
+get_mfi(workspace, CD25, Ctla4, populations = c("Tregs", "Tconv"))
 
 # all channels
-get_mfi(samples, populations = "Tregs")
+get_mfi(workspace, populations = "Tregs")
 }
 }

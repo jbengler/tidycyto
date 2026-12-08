@@ -1,8 +1,10 @@
-#' Edit a workspace interactively
+#' Edit the data interactively
 #'
-#' Opens the workspace attached to the samples in a Shiny gadget and returns
-#' the samples with the edited workspace, like [utils::edit()] returns an
-#' edited copy. Two tabs at the top each use the whole window:
+#' Opens data from [cyto_data()] in a Shiny gadget, to draw gates and set the
+#' compensation and the channels. **Copy code** prints the code that builds
+#' the edited data, to paste into the script over the old assignment: the
+#' script is the record of the analysis, and the data itself is never
+#' changed. Two tabs at the top each use the whole window:
 #'
 #' **Gating** draws, adjusts and deletes gates, defines populations and sets
 #' the channels' axes. Gates are drawn on a pooled view of all samples (each
@@ -31,17 +33,52 @@
 #' corrected before computing. Changes show at once in the grid and in the gating tab, since gates
 #' apply to compensated events.
 #'
-#' The browser only points and reports values: R checks them, stores the
-#' workspace and draws everything, so every line, value and percentage shown
-#' comes from R.
+#' The browser only points and reports values: R checks them, stores them
+#' and draws everything, so every line, value and percentage shown comes from
+#' R.
 #'
-#' **Done** returns the samples with the edited workspace attached; **Cancel**
-#' returns them unchanged. Nothing is saved: assign the result, and keep it
-#' with [write_workspace()], for example as a new version.
+#' **Copy code** prints the code that builds the data as it is now, copies it
+#' to the clipboard (with the clipr package installed) and returns it. It
+#' assigns to the variable `cyto_gadget()` was opened on, and starts from
+#' [cyto_data()] with the samples as it was given them, followed by every
+#' entry: channel settings, spillover values that differ from the matrix the
+#' data started from, gates, per-sample shapes and populations. Channel
+#' widths are estimated when the gadget opens on channels without a setting,
+#' and written out, so the code depends on nothing but the samples. Paste it
+#' over the old assignment, its first line included, and run the script from
+#' there. **Cancel** prints "No changes".
 #'
-#' @param data A tibble of samples from [read_fcs()], with the workspace to
-#'   edit attached (see [set_workspace()]). Without one, a new workspace is
-#'   started.
+#' @section A script with data: A script has three parts: the inputs, the
+#'   data (pasted), and the analysis:
+#'
+#'   ```r
+#'   fcs <- read_fcs("fcs_files", keywords = "TUBE NAME")
+#'
+#'   # Data from cyto_gadget(workspace)
+#'   workspace <-
+#'     cyto_data(fcs) |>
+#'     adjust_channel(CD4, w = 0.762) |>
+#'     add_gate("Cells", gate_polygon(FSC_A, SSC_A, data.frame(
+#'       x = c(58200, 47380, 52790, 126700),
+#'       y = c(48000, 22750, 8926, 7724)
+#'     ))) |>
+#'     add_population("Cells", "Cells")
+#'
+#'   # cyto_gadget(workspace)
+#'
+#'   get_frequencies(workspace)
+#'   ```
+#'
+#'   The first time, the data is `workspace <- cyto_data(fcs)`, and the first
+#'   "Copy code" replaces that line like every later one. Give the samples to
+#'   [cyto_data()] as a variable: the code repeats it as written, and other
+#'   code (`read_fcs("x") |> cyto_data()`) comes back as `samples`, to be
+#'   defined above. Verb calls typed into the assignment by hand are entries
+#'   too, so the next "Copy code" prints them back; comments inside it are
+#'   lost. For an alternative analysis, make a second data object
+#'   (`cyto_gadget(workspace_2)` prints `workspace_2 <- ...`).
+#'
+#' @param x Data from [cyto_data()].
 #' @param controls Optionally, single-stain controls from [read_fcs()], to
 #'   compute the spillover matrix from in the compensation tab (see
 #'   [compute_spillover()]). They are only used here; the samples' results
@@ -51,29 +88,69 @@
 #'   gadget are computed on these; [get_frequencies()] always uses all events.
 #' @param viewer Where to show the gadget, see [shiny::runGadget()].
 #'
-#' @returns `data` with the updated workspace attached.
+#' @returns The code, invisibly, as a `data_code` object (printed as code);
+#'   empty after Cancel.
 #' @examples
 #' \dontrun{
-#' # Day 1
-#' samples <- read_fcs("fcs_files") |> edit_workspace()
-#' write_workspace(samples, "workspace_v1")
-#'
-#' # Day 2
-#' samples <- read_fcs("fcs_files") |> set_workspace("workspace_v1") |> edit_workspace()
-#' write_workspace(samples, "workspace_v2")
+#' fcs <- read_fcs("fcs_files")
+#' workspace <- cyto_data(fcs)
+#' cyto_gadget(workspace)   # prints `workspace <- cyto_data(fcs) |> ...`
 #' }
 #' @export
-edit_workspace <- function(data, controls = NULL, tab = c("gating", "compensation"), max_events = 20000,
-                           viewer = shiny::dialogViewer("tidycyto: edit workspace", width = 1300, height = 850)) {
-  rlang::check_installed(c("shiny", "miniUI", "tidylayouts"), reason = "to edit a workspace interactively.")
-  data <- check_samples(data)
+cyto_gadget <- function(x, controls = NULL, tab = c("gating", "compensation"), max_events = 20000,
+                        viewer = shiny::dialogViewer("tidycyto: edit data", width = 1300, height = 850)) {
+  expr <- substitute(x)
+  if (!is_cyto_data(x)) {
+    if (is.data.frame(x) && is_events(x$events)) {
+      cli::cli_abort(c(
+        "{.fn cyto_gadget} opens data from {.fn cyto_data}, not plain samples.",
+        "i" = "Start with {.code workspace <- cyto_data(samples)}, then {.code cyto_gadget(workspace)}."
+      ))
+    }
+    cli::cli_abort("{.fn cyto_gadget} needs data from {.fn cyto_data}, not {.obj_type_friendly {x}}.")
+  }
+  rlang::check_installed(c("shiny", "miniUI", "tidylayouts"), reason = "to edit the data interactively.")
+  name <- if (is.symbol(expr)) as.character(expr) else NULL
+  data <- check_samples(x)
   tab <- rlang::arg_match(tab)
   if (!is.null(controls)) {
     controls <- check_samples(controls)
   }
-  workspace <- attr(data, "workspace", exact = TRUE) %||% new_workspace(data)
+  workspace <- estimate_missing_channels(data_entries(data), data)
   app <- gadget_app(data, workspace, max_events, tab = tab, controls = controls)
-  shiny::runGadget(app$ui, app$server, viewer = viewer, stopOnCancel = FALSE)
+  result <- shiny::runGadget(app$ui, app$server, viewer = viewer, stopOnCancel = FALSE)
+  # The gadget prints the code itself: a visible result's autoprint is lost
+  # when a gadget closes in some RStudio contexts (R Markdown chunks).
+  finish_data_code(result, name = name)
+}
+
+# The code of the entries the gadget returned (NULL: cancelled), printed,
+# copied to the clipboard when clipr can, and returned invisibly. `name`: the
+# variable cyto_gadget() was opened on, NULL for an expression.
+finish_data_code <- function(workspace, name) {
+  if (is.null(workspace)) {
+    code <- new_data_code()
+    print(code)
+    return(invisible(code))
+  }
+  assigned <- name %||% "workspace"
+  code <- data_code(workspace, name = assigned, source = assigned)
+  print(code)
+  if (rlang::is_installed("clipr") && isTRUE(clipr::clipr_available())) {
+    clipr::write_clip(unclass(code))
+    cli::cli_alert_success("Copied {.code {assigned}} to the clipboard.")
+  }
+  if (is.null(name)) {
+    cli::cli_inform(c("i" = "Opened on an expression, so the code assigns to {.code workspace}."))
+  }
+  input <- workspace$input
+  if (!is.null(input) && !is.symbol(input)) {
+    cli::cli_inform(c(
+      "i" = "The samples were given to {.fn cyto_data} as code; define them above as a variable:",
+      " " = "{.code samples <- {paste(deparse(input), collapse = ' ')}}"
+    ))
+  }
+  invisible(code)
 }
 
 # Helpers (no Shiny) ---------------------------------------------------------------------
@@ -109,7 +186,7 @@ parse_parent <- function(parent) {
 
 # A click on a transformed axis, in display units, back to data units. Clicked
 # values are rounded to 4 significant digits: plenty for a gate, and short in
-# the saved CSV files.
+# the printed code.
 display_to_data <- function(value, transform) {
   signif(transform$inverse(value), 4)
 }
@@ -998,13 +1075,16 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
     ),
     # Two tabs in the title bar, each with the whole window: switched in the
     # browser (gadget_js), which also tells R through input$tab.
-    miniUI::gadgetTitleBar(shiny::div(
-      class = "tc-tabs",
-      shiny::tags$button(type = "button", class = paste("tc-tab", if (tab == "gating") "active"),
-                         `data-tab` = "gating", "Gating"),
-      shiny::tags$button(type = "button", class = paste("tc-tab", if (tab == "compensation") "active"),
-                         `data-tab` = "compensation", "Compensation")
-    )),
+    miniUI::gadgetTitleBar(
+      shiny::div(
+        class = "tc-tabs",
+        shiny::tags$button(type = "button", class = paste("tc-tab", if (tab == "gating") "active"),
+                           `data-tab` = "gating", "Gating"),
+        shiny::tags$button(type = "button", class = paste("tc-tab", if (tab == "compensation") "active"),
+                           `data-tab` = "compensation", "Compensation")
+      ),
+      right = miniUI::miniTitleBarButton("done", "Copy code", primary = TRUE)
+    ),
     miniUI::miniContentPanel(
       shiny::div(
       id = "tc-tab-gating", class = "tc-tab-body",
@@ -1124,9 +1204,9 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
       ))
       y <- if (histogram()) NULL else rlang::sym(input$y)
       rlang::inject(plot_events(
-        d, !!rlang::sym(input$x), !!y,
+        new_cyto_tbl(d, state$workspace), !!rlang::sym(input$x), !!y,
         population = if (identical(input$parent, "")) NULL else input$parent,
-        workspace = state$workspace, max_events = max_events,
+        max_events = max_events,
         style = input$style %||% event_styles[1], ...
       ))
     }
@@ -1476,11 +1556,8 @@ gadget_app <- function(data, workspace, max_events, tab = "gating", controls = N
       })
     })
 
-    shiny::observeEvent(input$done, shiny::stopApp(set_workspace(data, state$workspace)))
-    shiny::observeEvent(input$cancel, {
-      cli::cli_inform(c("i" = "Cancelled: the workspace is unchanged."))
-      shiny::stopApp(data)
-    })
+    shiny::observeEvent(input$done, shiny::stopApp(state$workspace))
+    shiny::observeEvent(input$cancel, shiny::stopApp(NULL))
   }
 
   list(ui = ui, server = server)

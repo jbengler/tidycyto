@@ -35,7 +35,8 @@ tidycyto reads FCS files, compensates them (from the files’ matrix or
 from single-stain controls), draws FACS plots, and gates populations,
 with gates drawn interactively or written in code, returning frequencies
 and MFIs as long tibbles ready for tidyplots. Everything decided by hand
-is kept in a workspace, saved as plain CSV tables.
+is kept in a data object together with the samples, written as code in
+the analysis script.
 
 ## Getting started
 
@@ -49,8 +50,7 @@ library(dplyr)
 
 samples <- read_fcs("demo_files", keywords = "TUBE NAME")
 samples
-#> # A cytometry tibble: 12 x 8
-#> # Workspace:          none (attach one with `set_workspace()`)
+#> # Cytometry samples: 12 x 8
 #>    sample                         events n_events n_channels cytometer date       tube_name filepath
 #>    <chr>                        <events>    <int>      <int> <chr>     <date>     <chr>     <chr>   
 #>  1 Exp002-iLN-Foxp3_iLN-C0~ 141,722 x 14   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~
@@ -98,13 +98,13 @@ samples |>
 #>  4 Exp002-iLN-Foxp3_iLN-C01_004     4 SSC_A <NA>   SSC-A             scatter      262144 FALSE      
 #>  5 Exp002-iLN-Foxp3_iLN-C01_004     5 SSC_H <NA>   SSC-H             scatter      262144 FALSE      
 #>  6 Exp002-iLN-Foxp3_iLN-C01_004     6 SSC_W <NA>   SSC-W             scatter      262144 FALSE      
-#>  7 Exp002-iLN-Foxp3_iLN-C01_004     7 CD25  CD25   Alexa Fluor 488-A fluorescence 262144 TRUE       
-#>  8 Exp002-iLN-Foxp3_iLN-C01_004     8 PE_A  <NA>   PE-A              fluorescence 262144 TRUE       
-#>  9 Exp002-iLN-Foxp3_iLN-C01_004     9 CD4   CD4    PE-Cy7-A          fluorescence 262144 TRUE       
-#> 10 Exp002-iLN-Foxp3_iLN-C01_004    10 Foxp3 Foxp3  Pacific Blue-A    fluorescence 262144 TRUE       
-#> 11 Exp002-iLN-Foxp3_iLN-C01_004    11 CD3   CD3    BV605-A           fluorescence 262144 TRUE       
-#> 12 Exp002-iLN-Foxp3_iLN-C01_004    12 Ctla4 Ctla4  APC-A             fluorescence 262144 TRUE       
-#> 13 Exp002-iLN-Foxp3_iLN-C01_004    13 dead  dead   APC-Cy7-A         fluorescence 262144 TRUE       
+#>  7 Exp002-iLN-Foxp3_iLN-C01_004     7 CD25  CD25   Alexa Fluor 488-A fluorescence 262144 FALSE      
+#>  8 Exp002-iLN-Foxp3_iLN-C01_004     8 PE_A  <NA>   PE-A              fluorescence 262144 FALSE      
+#>  9 Exp002-iLN-Foxp3_iLN-C01_004     9 CD4   CD4    PE-Cy7-A          fluorescence 262144 FALSE      
+#> 10 Exp002-iLN-Foxp3_iLN-C01_004    10 Foxp3 Foxp3  Pacific Blue-A    fluorescence 262144 FALSE      
+#> 11 Exp002-iLN-Foxp3_iLN-C01_004    11 CD3   CD3    BV605-A           fluorescence 262144 FALSE      
+#> 12 Exp002-iLN-Foxp3_iLN-C01_004    12 Ctla4 Ctla4  APC-A             fluorescence 262144 FALSE      
+#> 13 Exp002-iLN-Foxp3_iLN-C01_004    13 dead  dead   APC-Cy7-A         fluorescence 262144 FALSE      
 #> 14 Exp002-iLN-Foxp3_iLN-C01_004    14 Time  <NA>   Time              time         262144 FALSE
 ```
 
@@ -298,24 +298,21 @@ save_plot(p2, "cd4_foxp3.pdf")
 
 ## Gating
 
-### Gates and populations
+### The data of an analysis
 
-A workspace holds what is decided by hand in an analysis: the
-compensation, the channel settings, the gates and the populations. It
-contains no event data, so the same workspace can be applied to any set
-of samples, and alternative workspaces can be kept side by side and
-swapped.
+`cyto_data()` turns the samples into the data of an analysis: the
+samples together with everything decided by hand, the compensation, the
+channel settings, the gates and the populations. This is what FlowJo
+calls a workspace, so `workspace` is a good name for the variable.
 
 Gates are geometry: a polygon, rectangle, interval or quadrant on one or
 two channels, in linear data units. Populations are paths through gates,
-read from left to right; `!` negates a gate.
-
-Gating verbs work directly on the samples: they update the workspace
-attached to them, and start one, with a transform per channel estimated
-from all samples, if none is attached yet.
+read from left to right; `!` negates a gate. The verbs add them to the
+data:
 
 ``` r
-samples <- samples |>
+workspace <-
+  cyto_data(samples) |>
   add_gate("Cells", gate_polygon(FSC_A, SSC_A, data.frame(
     x = c(6e4, 2.5e5, 2.5e5, 9e4, 6e4),
     y = c(1e4, 1e4, 9e4, 9e4, 5e4)
@@ -324,11 +321,11 @@ samples <- samples |>
   add_gate(gate = gate_quadrant(CD4, Foxp3, center = c(6000, 700))) |>
   add_population("Tregs", "Cells > Live > CD4+Foxp3+") |>
   add_population("Tconv", "Cells > Live > CD4+Foxp3-")
-#> i No workspace attached; starting a new one with channel transforms from the samples.
 
-samples
-#> # A cytometry tibble: 12 x 10
-#> # Workspace:          6 gates, 2 populations (Tregs, Tconv)
+workspace
+#> # Cytometry data: 12 x 10
+#> # Gates:          6 gates, 2 populations
+#> # Compensation:   not compensated
 #>    sample         events n_events n_channels cytometer date       tube_name filepath group replicate
 #>    <chr>        <events>    <int>      <int> <chr>     <date>     <chr>     <chr>    <chr>     <int>
 #>  1 Exp002-~ 141,722 x 14   141722         14 LSRII     2017-11-10 iLN-C01   demo_fi~ C             1
@@ -343,139 +340,132 @@ samples
 #> 10 Exp002-~  70,610 x 14    70610         14 LSRII     2017-11-10 iLN-M04   demo_fi~ M             4
 #> 11 Exp002-~  70,027 x 14    70027         14 LSRII     2017-11-10 iLN-M05   demo_fi~ M             5
 #> 12 Exp002-~  75,284 x 14    75284         14 LSRII     2017-11-10 iLN-M06   demo_fi~ M             6
-```
-
-The workspace stays attached through dplyr verbs such as `filter()`,
-`mutate()` and joins, and the header shows it. `get_workspace()` returns
-it:
-
-``` r
-get_workspace(samples)
-#> <workspace> 6 gates, 2 populations, 14 channels, compensated (7 detectors)
 #> 
 #> All events
 #> \-Cells
 #>   \-Live
 #>     +-CD4+Foxp3+  [Tregs]
 #>     \-CD4+Foxp3-  [Tconv]
-#> 
-#> Gates:
-#>   Cells       polygon   FSC_A x SSC_A
-#>   Live        interval  dead
-#>   CD4+Foxp3+  quadrant  CD4 x Foxp3
-#>   CD4-Foxp3+  quadrant  CD4 x Foxp3
-#>   CD4-Foxp3-  quadrant  CD4 x Foxp3
-#>   CD4+Foxp3-  quadrant  CD4 x Foxp3
-
-plot_gating_scheme(samples, height = 20, width = 20, rows = sample)
 ```
 
-<img src="man/figures/README-get-workspace.png" alt="" width="417" />
-
-The fixed channel transforms make every plot of a channel use the same
-axis. A workspace is a list of five plain tibbles (`gates`, `vertices`,
-`populations`, `channels`, `spillover`). `adjust_gate(sample = )` nudges
-a gate for single samples.
-
-### Saving workspaces
-
-A workspace lives in R until you save it. `write_workspace()` writes it
-as a folder of five CSV files, one per table: readable, diffable in git,
-and editable in a spreadsheet, with numbers at full precision. The saved
-workspace is the record of the analysis; `?workspace_format` specifies
-every file and column. Keep versions as separate folders or under git,
-and attach one with `set_workspace()`:
+The data is still a tibble of samples: dplyr verbs such as `filter()`,
+`mutate()` and joins keep the gates, and the header and the gating tree
+below the samples show them.
 
 ``` r
-write_workspace(samples, "workspace_v1")
-
-# Later, or in the analysis script
-samples <- read_fcs("fcs_files") |> set_workspace("workspace_v1")
+plot_gating_scheme(workspace, height = 20, width = 20, rows = sample)
 ```
 
-### Editing a workspace interactively
+<img src="man/figures/README-gating-scheme-small.png" alt="" width="417" />
 
-`edit_workspace()` opens the attached workspace in a Shiny gadget, to
-draw, adjust and delete gates, and returns the samples with the edited
-workspace, like `edit()` returns an edited copy. Nothing is saved until
-you write it. To try it on the demo files:
+Every channel has one transform for the whole experiment, so every plot
+of a channel uses the same axis. `adjust_gate(sample = )` nudges a gate
+for single samples.
+
+### The data in the script
+
+The script is the record of an analysis: the FCS files and the script
+reproduce every plot, frequency and MFI. The data is written in the
+script as code, so a script reads in three blocks: the inputs, the data,
+and the analysis.
 
 ``` r
 library(tidycyto)
 library(dplyr)
 
-samples <- read_fcs("demo_files", keywords = "TUBE NAME") |>
+fcs <- read_fcs("demo_files", keywords = "TUBE NAME") |>
   mutate(group = if_else(substr(tube_name, 5, 5) == "C", "control", "treatment"))
 
-# Day 1: gate from scratch, look at the result, keep it
-samples <- edit_workspace(samples)
-get_frequencies(samples) |> tibble::view()
-plot_gating_scheme(samples)
-write_workspace(samples, "demo_files/workspace_v1")
+# Data from cyto_gadget(workspace)
+workspace <-
+  cyto_data(fcs) |>
+  adjust_channel(CD4, w = 0.762) |>
+  add_gate("Cells", gate_polygon(FSC_A, SSC_A, data.frame(
+    x = c(58200, 47380, 52790, 126700, 186800, 240900, 254800),
+    y = c(48000, 22750, 8926, 7724, 12530, 16740, 35370)
+  ))) |>
+  add_population("Cells", "Cells")
 
-# Day 2: continue from the saved version
-samples <- samples |> set_workspace("demo_files/workspace_v1") |> edit_workspace()
-write_workspace(samples, "demo_files/workspace_v2")
+# cyto_gadget(workspace)
+
+get_frequencies(workspace)
 ```
+
+The first time, the data is just `workspace <- cyto_data(fcs)`. To
+change it, run the script up to the data and open it with
+`cyto_gadget(workspace)`. **Copy code** prints the code that builds the
+edited data and copies it to the clipboard; paste it over the old
+assignment, its first line included, and run it. The code is written
+from the data, so it replaces the old one whole, hand edits included.
+Earlier versions are the script’s history in git, and nothing else needs
+saving.
+
+The code depends on nothing but the FCS files. `cyto_data()` estimates
+nothing: it starts from the compensation stored in the files, and the
+code lists only the spillover values that differ from it. The gadget
+estimates the width of each fluorescence channel without a setting when
+it opens, and the code records the widths as values, so they stay the
+same when samples are added.
 
 ### My workflow
 
 ``` r
 library(dplyr)
-my_samples <- read_fcs("demo_files", keywords = "TUBE NAME") |>
+my_fcs <- read_fcs("demo_files", keywords = "TUBE NAME") |>
   mutate(group = if_else(substr(tube_name, 5, 5) == "C", "control", "treatment"))
 ```
 
-The workspace, written as code:
+The data, as printed by `cyto_gadget(my_workspace)`:
 
 ``` r
-lg <- function(w) transform_logicle(w = w)
-
-my_workspace <- new_workspace(my_samples) |>
-  adjust_channel(CD25,  transform = lg(0.733)) |>
-  adjust_channel(PE_A,  transform = lg(0.569)) |>
-  adjust_channel(CD4,   transform = lg(0.762)) |>
-  adjust_channel(Foxp3, transform = lg(0.514)) |>
-  adjust_channel(CD3,   transform = lg(0.674)) |>
-  adjust_channel(Ctla4, transform = lg(0.831)) |>
-  adjust_channel(dead,  transform = lg(0.523)) |>
+# Data from cyto_gadget(my_workspace)
+my_workspace <-
+  cyto_data(my_fcs) |>
+  adjust_channel(CD25, w = 0.733) |>
+  adjust_channel(PE_A, w = 0.569) |>
+  adjust_channel(CD4, w = 0.762) |>
+  adjust_channel(Foxp3, w = 0.514) |>
+  adjust_channel(CD3, w = 0.674) |>
+  adjust_channel(Ctla4, w = 0.831) |>
+  adjust_channel(dead, w = 0.523) |>
   add_gate("Cells", gate_polygon(FSC_A, SSC_A, data.frame(
-    x = c(58200, 47380, 52790, 126700, 186800, 240900, 254800, 224100, 165800, 120700, 96070),
-    y = c(48000, 22750, 8926, 7724, 12530, 16740, 35370, 52210, 73240, 73850, 69040)
-  ), x_transform = "linear", y_transform = "linear")) |>
+    x = c(58200, 47380, 52790, 126700, 186800, 240900, 254800, 224100,
+          165800, 120700, 96070),
+    y = c(48000, 22750, 8926, 7724, 12530, 16740, 35370, 52210, 73240,
+          73850, 69040)
+  ))) |>
   add_gate("Singlets", gate_polygon(FSC_A, FSC_H, data.frame(
     x = c(35960, 254200, 260200, 50390),
     y = c(40780, 237900, 225300, 28760)
-  ), x_transform = "linear", y_transform = "linear")) |>
+  ))) |>
   add_gate("Living", gate_polygon(FSC_A, dead, data.frame(
-    x = c(51580, 78020, 170600, 224700, 250500, 254100, 209700, 148400, 102700),
+    x = c(51580, 78020, 170600, 224700, 250500, 254100, 209700, 148400,
+          102700),
     y = c(1048, -70.87, -114.2, -68.38, 47.55, 548.5, 1430, 2351, 1673)
-  ), x_transform = "linear", y_transform = lg(0.523))) |>
+  ))) |>
   add_gate("CD4 T cells", gate_polygon(CD3, CD4, data.frame(
     x = c(2494, 1609, 3191, 23540, 68580, 100400, 63850, 11080),
     y = c(63860, 6726, 2417, 3351, 7717, 38800, 70240, 105300)
-  ), x_transform = lg(0.674), y_transform = lg(0.762))) |>
+  ))) |>
   add_gate("Treg", gate_polygon(CD3, Foxp3, data.frame(
     x = c(1392, 103500, 51840, 11680, 2453, 896.8, 793.2, 915.5),
     y = c(222, 1583, 5924, 10190, 8844, 3978, 561.4, 331.1)
-  ), x_transform = lg(0.674), y_transform = lg(0.514))) |>
+  ))) |>
   add_population("Cells", "Cells") |>
   add_population("Singlets", "Cells > Singlets") |>
   add_population("Living", "Cells > Singlets > Living") |>
   add_population("CD4 T cells", "Cells > Singlets > Living > CD4 T cells") |>
   add_population("Treg", "Cells > Singlets > Living > CD4 T cells > Treg")
-
-my_samples <- my_samples |> set_workspace(my_workspace)
 ```
 
 ``` r
-plot_gating_scheme(my_samples, population = "Treg", ncol = 3)
+plot_gating_scheme(my_workspace, population = "Treg", ncol = 3)
 ```
 
 <img src="man/figures/README-my-gating-scheme.png" alt="" width="618" />
 
 ``` r
-my_samples |>
+my_workspace |>
   plot_events(CD3, Foxp3, population = "Cells") |>
   split_plot(by = group)
 ```
@@ -485,7 +475,7 @@ my_samples |>
 ``` r
 library(tidyplots)
 
-my_samples |>
+my_workspace |>
   get_frequencies() |> 
   tidyplot(x = population, y = percent_of_parent, color = group) |> 
   add_boxplot()
@@ -494,7 +484,7 @@ my_samples |>
 <img src="man/figures/README-my-frequencies.png" alt="" width="329" />
 
 ``` r
-my_samples |>
+my_workspace |>
   get_mfi() |> 
   filter(population == "Treg") |> 
   tidyplot(x = value, y = marker, color = group) |> 
@@ -503,13 +493,15 @@ my_samples |>
 
 <img src="man/figures/README-my-mfi.png" alt="" width="347" />
 
+### Editing the data interactively
+
 The gadget opens in a dialog window. If it doesn’t show up (for example
 in Positron), open it in the viewer pane or the browser instead:
-`edit_workspace(samples, viewer = shiny::paneViewer())` or
+`cyto_gadget(workspace, viewer = shiny::paneViewer())` or
 `viewer = shiny::browserViewer()`.
 
 Two tabs at the top, **Gating** and **Compensation**, each use the whole
-window; `edit_workspace(samples, tab = "compensation")` opens on the
+window; `cyto_gadget(workspace, tab = "compensation")` opens on the
 second. The gating tab has three columns:
 
 - **Population** (left): the population shown (↑ goes up one level), and
@@ -517,7 +509,7 @@ second. The gating tab has three columns:
   slider for its width parameter `w`, the width of the linear region
   around zero (↺ resets it to the estimate from the data); scatter and
   time channels are linear, so their cog is greyed out. These are
-  settings of the workspace, shared by all plots, see below. **Display**
+  settings of the data, shared by all plots, see below. **Display**
   switches between the plot styles.
 - **Middle**: **Sample** pools all samples, each counting equally, shows
   one, or shows the **Sample matrix**: a grid of all samples and their
@@ -545,47 +537,45 @@ checks them, stores the gate and draws it. Every line and percentage in
 the plot comes from R. When you edit a gate, its dashed outline starts
 exactly on the saved gate, so a mismatch would show at once.
 
-**Done** returns the samples with the edited workspace; **Cancel**
-leaves them unchanged. Assign the result
-(`samples <- edit_workspace(samples)`) and save it with
-`write_workspace()`, or the edits are lost.
+**Copy code** prints the code that builds the edited data, copies it to
+the clipboard when the clipr package is installed, and returns it
+invisibly. The code is assigned to the variable `cyto_gadget()` was
+opened on (`my_workspace` above). **Cancel** prints “No changes”. The
+gadget changes neither the data nor any file.
 
 ### Channel settings
 
 Every channel has one transform and one axis range for the whole
-experiment, stored in the workspace, so a channel looks the same in
-every plot and the settings are saved with the workspace. Change `w` in
-the gadget’s gating tab (the cog next to the channel), or both `w` and
-the range in decades with `adjust_channel()`:
+experiment, kept in the data, so a channel looks the same in every plot,
+and the settings are part of the data’s code. Change `w` in the gadget’s
+gating tab (the cog next to the channel), or both `w` and the range in
+decades with `adjust_channel()`:
 
 ``` r
-samples <- samples |>
-  adjust_channel(CD4, transform = transform_logicle(w = 1), decades = c(2, 5))
+workspace <- workspace |>
+  adjust_channel(CD4, w = 1, decades = c(2, 5))
 ```
 
 Changing a channel’s transform changes how it is displayed, not which
 events are in a gate: gates keep the transform they were drawn in, and
 their outlines are drawn correctly on any axis.
 
-### Alternative workspaces
+### Alternative analyses
 
-A workspace can also be built on its own with `new_workspace()` and its
-verbs, then attached with `set_workspace()`. To compare alternative
-analyses, swap the attached workspace with `set_workspace()`, or pass
-`workspace =` to a single call:
+To compare alternative analyses, make a second data object from the same
+samples, with its own code, and open it with `cyto_gadget(workspace_2)`:
 
 ``` r
-workspace_v2 <- get_workspace(samples) |>
+workspace_2 <- workspace |>
   adjust_gate("Live", gate_interval(dead, max = 2000))
 
-get_frequencies(samples, workspace = workspace_v2)
-samples_v2 <- set_workspace(samples, workspace_v2)
+get_frequencies(workspace_2)
 ```
 
 ### Frequencies and MFIs
 
 ``` r
-freq <- get_frequencies(samples, of = "Cells > Live")
+freq <- get_frequencies(workspace, of = "Cells > Live")
 freq |>
   select(sample, group, population, count, percent_of_parent, percent_of_reference)
 #> # A tibble: 24 x 6
@@ -617,7 +607,7 @@ freq |>
 <img src="man/figures/README-frequencies-plot.png" alt="" width="453" />
 
 ``` r
-get_mfi(samples, CD25, Ctla4, populations = c("Tregs", "Tconv")) |>
+get_mfi(workspace, CD25, Ctla4, populations = c("Tregs", "Tconv")) |>
   select(sample, population, marker, value, count)
 #> # A tibble: 48 x 5
 #>    sample                       population marker value count
@@ -635,19 +625,19 @@ get_mfi(samples, CD25, Ctla4, populations = c("Tregs", "Tconv")) |>
 #> # i 38 more rows
 ```
 
-`get_events(samples, CD25, population = "Tregs")` returns the single
+`get_events(workspace, CD25, population = "Tregs")` returns the single
 events of a population.
 
 ### Gates in plots
 
-With a workspace attached, `plot_events()` draws the gates that follow
-the plotted population and use the plotted channels, labelled with the
+On data with gates, `plot_events()` draws the gates that follow the
+plotted population and use the plotted channels, labelled with the
 percentage of the plotted events inside them. Labels follow the panels,
 so after `split_plot(by = group)` they show the mean percentage of each
 group’s samples, the same as averaging `get_frequencies()` per group:
 
 ``` r
-samples |>
+workspace |>
   plot_events(CD4, Foxp3, population = "Cells > Live") |>
   split_plot(by = group)
 ```
@@ -668,7 +658,7 @@ populations, stacked with a `population` column, so populations can be
 compared on one channel:
 
 ``` r
-plot_events(samples, CD25, population = c("Tregs", "Tconv"),
+plot_events(workspace, CD25, population = c("Tregs", "Tconv"),
            color = population)
 ```
 
@@ -677,7 +667,7 @@ plot_events(samples, CD25, population = c("Tregs", "Tconv"),
 …or conditions within one population, here split by population:
 
 ``` r
-plot_events(samples, Ctla4, population = c("Tregs", "Tconv"),
+plot_events(workspace, Ctla4, population = c("Tregs", "Tconv"),
            color = group) |>
   split_plot(by = population)
 ```
@@ -695,7 +685,7 @@ tree, or with `population` only the path to one population. Like
 `plot_events()`, it pools all samples; filter `data` to show one sample.
 
 ``` r
-plot_gating_scheme(samples, population = "Tregs")
+plot_gating_scheme(workspace, population = "Tregs")
 ```
 
 <img src="man/figures/README-scheme.png" alt="" width="612" />
@@ -705,22 +695,22 @@ or samples can be compared step by step. `steps` picks the panels to
 show:
 
 ``` r
-plot_gating_scheme(samples, population = "Tregs",
+plot_gating_scheme(workspace, population = "Tregs",
                    steps = c("Live", "CD4+Foxp3+"), rows = group)
 ```
 
 <img src="man/figures/README-scheme-rows.png" alt="" width="433" />
 
-### Checking a workspace against data
+### Checking the gates against the samples
 
 Analysis functions check that the channels of the gates exist before
-reading events, and `check_workspace()` checks everything up front,
-including gates adjusted for samples that are not in the data (for
-example after renaming files):
+reading events, and `check_data()` checks everything up front, including
+gates adjusted for samples that are not in the data (for example after
+renaming files):
 
 ``` r
-check_workspace(samples)
-#> v Workspace fits the data: 6 gates on 5 channels in 12 samples.
+check_data(workspace)
+#> v The gates fit the samples: 6 gates on 5 channels in 12 samples.
 ```
 
 ## Event data
@@ -732,7 +722,7 @@ evenly over the acquisition, which is reproducible without a random
 seed.
 
 ``` r
-events <- samples |>
+events <- workspace |>
   get_events(CD4, Foxp3, CD25, max_events = 5000)
 events
 #> # A tibble: 60,000 x 12
@@ -770,19 +760,25 @@ events |>
 
 ## Compensation
 
-Compensation is part of the workspace: it holds one spillover matrix,
-and every sample is compensated with it wherever events are read. A new
-workspace copies the matrix stored in the FCS files (`$SPILLOVER`), and
-stops if the files hold different ones. The matrix is kept by detector
-(`FITC-A`, not `CD4`), like in the FCS files, and saved as
-`spillover.csv` with the workspace.
+The data holds one spillover matrix, and every sample is compensated
+with it wherever events are read. `cyto_data()` starts from the matrix
+stored in the FCS files (`$SPILLOVER`), and stops if the files hold
+different ones; `cyto_data(fcs, spillover = "none")` or a sample name
+starts from another. The matrix is kept by detector (`FITC-A`, not
+`CD4`), like in the FCS files. Only the values that matter are kept:
+spillover that is not 0, between two different detectors. Every other
+pair is 0. Plain samples from `read_fcs()` are compensated with each
+file’s own matrix.
 
 ``` r
-get_spillover(samples)                              # the workspace's matrix
-samples <- samples |> adjust_spillover(CD4, CD8, 0.12)  # one value
-samples <- samples |> adjust_compensation("donor_3")    # that file's matrix
-samples <- samples |> adjust_compensation("none")       # no compensation
+get_spillover(workspace)                                    # the data's matrix
+workspace <- workspace |> adjust_spillover(CD4, CD8, 0.12)  # one value (0 removes it)
+workspace <- workspace |> adjust_compensation("donor_3")    # that file's matrix
+workspace <- workspace |> adjust_compensation("none")       # no compensation
 ```
+
+The code `cyto_gadget()` prints starts from the matrix the data started
+from and lists only the values that differ from it.
 
 A matrix can also be computed from single-stain controls, read like any
 other files. Each control’s detector is found from its name (“FITC
@@ -791,7 +787,7 @@ events from its own staining or an unstained control:
 
 ``` r
 controls <- read_fcs("controls")
-samples <- samples |> adjust_compensation(compute_spillover(controls))
+workspace <- workspace |> adjust_compensation(compute_spillover(controls))
 ```
 
 Gates apply to compensated events, so changing the compensation changes
@@ -800,19 +796,19 @@ compensated channel against every other, the usual way to judge a
 compensation, and documents it in a supplement:
 
 ``` r
-plot_compensation(samples, channels = c("CD4", "Foxp3", "CD25"), size = 25)
+plot_compensation(workspace, channels = c("CD4", "Foxp3", "CD25"), size = 25)
 ```
 
-<img src="man/figures/README-compensation.png" alt="" width="469" />
+<img src="man/figures/README-compensation.png" alt="" width="476" />
 
-The **Compensation** tab of `edit_workspace()` shows the same grid next
-to the matrix: click a panel or a value to change how much one dye
-spills into another detector, or replace the whole matrix with a file’s
-own or none. Changes show at once in the grid and in the gating tab.
-With `edit_workspace(samples, controls = controls)` the tab also
-computes the matrix from the controls: each is shown in its own detector
-with its positive and negative events, a wrong detector can be
-corrected, and the result is judged in the grid.
+The **Compensation** tab of `cyto_gadget()` shows the same grid next to
+the matrix: click a panel or a value to change how much one dye spills
+into another detector, or replace the whole matrix with a file’s own or
+none. Changes show at once in the grid and in the gating tab. With
+`cyto_gadget(workspace, controls = controls)` the tab also computes the
+matrix from the controls: each is shown in its own detector with its
+positive and negative events, a wrong detector can be corrected, and the
+result is judged in the grid.
 
 Spectral data must be unmixed before export; tidycyto reads unmixed FCS
 files like any other.

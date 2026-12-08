@@ -4,10 +4,11 @@
 \alias{get_events}
 \title{Get event data}
 \usage{
-get_events(data, ..., population = NULL, max_events = Inf, workspace = NULL)
+get_events(data, ..., population = NULL, max_events = Inf)
 }
 \arguments{
-\item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}.}
+\item{data}{Data from \code{\link[=cyto_data]{cyto_data()}}, or plain samples from \code{\link[=read_fcs]{read_fcs()}}
+(each compensated with its file's own matrix; no \code{population}).}
 
 \item{...}{Channels to return, as names or strings (see \code{\link[=get_channels]{get_channels()}}). If
 empty, all channels.}
@@ -18,9 +19,6 @@ path of gates (see \code{\link[=get_frequencies]{get_frequencies()}}).}
 \item{max_events}{Maximum number of events per sample (within \code{population},
 if given). Larger samples are thinned to evenly spaced events, which is
 deterministic and keeps events from the whole acquisition.}
-
-\item{workspace}{A workspace from \code{\link[=new_workspace]{new_workspace()}}. \code{NULL} uses the workspace attached
-to \code{data} with \code{\link[=set_workspace]{set_workspace()}}.}
 }
 \value{
 A tibble.
@@ -33,7 +31,7 @@ linear scale.
 }
 \examples{
 \dontrun{
-samples |> get_events(CD4, CD8, max_events = 10000)
-samples |> get_events(CD25, Ctla4, workspace = workspace, population = "Tregs")
+fcs |> get_events(CD4, CD8, max_events = 10000)
+workspace |> get_events(CD25, Ctla4, population = "Tregs")
 }
 }

@@ -84,12 +84,12 @@ test_that("pooled samples count equally", {
   expect_equal(sum(w[p$data$sample == "small"]), 1)
 
   g <- new_workspace() |> add_gate("CD4+", gate_interval(CD4, min = 1000)) |> add_population("CD4+", "CD4+")
-  h <- plot_events(s, CD4, workspace = g, gate_names = FALSE)
+  h <- plot_events(attach_ws(s, g), CD4, gate_names = FALSE)
   b <- built(h)
   k <- which(vapply(h$layers, function(l) class(l$stat)[1], character(1)) == "StatGateFraction")
   # Mean of 30% and 60%, not the 32.7% of all events together.
   expect_equal(b$data[[k]]$label, "45.0")
-  f <- get_frequencies(s, workspace = g)
+  f <- get_frequencies(attach_ws(s, g))
   expect_equal(mean(f$percent_of_parent), 45)
 })
 

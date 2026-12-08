@@ -4,20 +4,17 @@
 \alias{get_frequencies}
 \title{Get population frequencies}
 \usage{
-get_frequencies(data, populations = NULL, of = NULL, workspace = NULL)
+get_frequencies(data, populations = NULL, of = NULL)
 }
 \arguments{
-\item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}.}
+\item{data}{Data from \code{\link[=cyto_data]{cyto_data()}}.}
 
 \item{populations}{Populations (see \code{\link[=add_population]{add_population()}}) or paths of gates
 such as \code{"Cells > Live > CD3+"}. \code{NULL} returns all populations of the
-workspace.}
+data.}
 
 \item{of}{A population to also report frequencies of, for example \code{"Cells > Live"} for "\% of live cells". It must be a step on the path of each
 population, otherwise the frequency is \code{NA}.}
-
-\item{workspace}{A workspace from \code{\link[=new_workspace]{new_workspace()}}. \code{NULL} uses the workspace attached
-to \code{data} with \code{\link[=set_workspace]{set_workspace()}}.}
 }
 \value{
 A tibble with the sample metadata and the columns:
@@ -38,9 +35,7 @@ tibble, one row per sample and population, ready for tidyplots.
 }
 \examples{
 \dontrun{
-samples <- set_workspace(samples, workspace)
-get_frequencies(samples)
-get_frequencies(samples, "Tregs", of = "Cells > Live")
-get_frequencies(samples, workspace = alternative_workspace)
+get_frequencies(workspace)
+get_frequencies(workspace, "Tregs", of = "Cells > Live")
 }
 }

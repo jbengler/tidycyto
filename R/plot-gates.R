@@ -209,7 +209,7 @@ gate_label_positions <- function(workspace, drawn, x_tr, y_tr, x_limits, y_limit
 # Gates are orange-red lines on a semi-transparent white halo: one colour
 # can't contrast with every part of a density plot (dark violet to bright
 # yellow), but the halo separates the line from dark areas and vanishes on
-# light ones. The same in figures and in edit_workspace().
+# light ones. The same in figures and in cyto_gadget().
 gate_colour <- "#D55E00"
 gate_halo <- list(colour = "white", alpha = 0.7, width = 3)
 

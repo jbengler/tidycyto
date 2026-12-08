@@ -40,7 +40,7 @@ gate_quadrant(
 
 \item{x_transform, y_transform}{Transforms the gate was drawn in, from
 \code{\link[=transform_logicle]{transform_logicle()}} or \code{\link[=transform_arcsinh]{transform_arcsinh()}}, or \code{"linear"}. \code{NULL}
-uses the channel transform of the workspace.}
+uses the channel transform of the data.}
 
 \item{xmin, xmax, ymin, ymax}{Rectangle bounds. Infinite bounds are allowed.}
 
@@ -56,7 +56,7 @@ channels, such as \code{"CD4+CD8+"}.}
 A gate object.
 }
 \description{
-Gates describe a region in one or two channels. They are added to a workspace
+Gates describe a region in one or two channels. They are added to the data
 with \code{\link[=add_gate]{add_gate()}} and combined into populations with \code{\link[=add_population]{add_population()}}.
 }
 \details{
@@ -71,7 +71,17 @@ with \code{\link[=add_gate]{add_gate()}} and combined into populations with \cod
 Coordinates are given in linear data units, as in \code{\link[=get_events]{get_events()}}. A gate is
 evaluated in the display space it was drawn in: a polygon is straight-edged
 on the axis transforms given here, or, if \code{NULL}, on the channel transforms
-of the workspace it is added to.
+of the data it is added to.
+
+Which events are inside:
+\itemize{
+\item polygon: by the even-odd rule, in the gate's display space; the edge from
+the last corner back to the first closes it.
+\item rectangle: \verb{xmin <= x < xmax} and \verb{ymin <= y < ymax}.
+\item interval: \verb{min <= x < max}.
+\item quadrant: right of the centre if \code{x >= center[1]}, above it if
+\code{y >= center[2]}.
+}
 }
 \examples{
 gate_polygon(CD4, Foxp3, data.frame(

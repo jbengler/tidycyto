@@ -4,24 +4,14 @@
 \alias{plot_compensation}
 \title{Plot every channel against every other (N x N)}
 \usage{
-plot_compensation(
-  data,
-  channels = NULL,
-  workspace = NULL,
-  size = 30,
-  max_events = 5000,
-  ...
-)
+plot_compensation(data, channels = NULL, size = 30, max_events = 5000, ...)
 }
 \arguments{
-\item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}.}
+\item{data}{Data from \code{\link[=cyto_data]{cyto_data()}}, or plain samples from \code{\link[=read_fcs]{read_fcs()}}
+(each compensated with its file's own matrix).}
 
 \item{channels}{Channels to show, as a character vector of names (see
-\code{\link[=get_channels]{get_channels()}}). \code{NULL} shows the channels the spillover matrix
-covers, or all fluorescence channels without one.}
-
-\item{workspace}{A workspace from \code{\link[=new_workspace]{new_workspace()}}. \code{NULL} uses the
-workspace attached to \code{data}, or, without one, each file's own matrix.}
+\code{\link[=get_channels]{get_channels()}}). \code{NULL} shows all fluorescence channels.}
 
 \item{size}{Panel size in mm.}
 
@@ -38,18 +28,18 @@ The usual way to judge a compensation: every compensated channel plotted
 against every other, so over- or under-compensation shows as populations
 that slant away from the axes. Rows are the y channel, columns the x
 channel, and the diagonal shows each channel's histogram. Events are
-compensated as everywhere else, with the workspace's spillover matrix (see
+compensated as everywhere else, with the data's spillover matrix (see
 \code{\link[=adjust_compensation]{adjust_compensation()}}); all samples in \code{data} are pooled, each counting
 equally, so filter \code{data} to look at one sample.
 }
 \details{
-The figure is reproducible from the samples and the workspace, so it can go
+The figure is reproducible from the data, so it can go
 into an analysis script or a supplement to document the compensation.
 }
 \examples{
 \dontrun{
-plot_compensation(samples)
-plot_compensation(samples, channels = c("CD4", "CD8", "Foxp3"), size = 40)
-samples |> dplyr::filter(sample == "donor_3") |> plot_compensation()
+plot_compensation(workspace)
+plot_compensation(workspace, channels = c("CD4", "CD8", "Foxp3"), size = 40)
+workspace |> dplyr::filter(sample == "donor_3") |> plot_compensation()
 }
 }

@@ -30,6 +30,7 @@ Imports:
     utils,
     vctrs
 Suggests:
+    clipr,
     dplyr,
     miniUI,
     shiny,

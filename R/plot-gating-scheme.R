@@ -7,7 +7,7 @@
 #' (see [plot_events()]); filter `data` to show one sample.
 #'
 #' * With `population = NULL`, the whole gating tree: one row per level of the
-#'   tree, so every population of the workspace can be traced back to all events.
+#'   tree, so every population can be traced back to all events.
 #' * With a population, only its path: one panel per step, from all events to
 #'   this population, showing only the gates on the path.
 #'
@@ -18,9 +18,7 @@
 #' Gates that share a parent population and channels, such as the four
 #' quadrants of a quadrant gate, are drawn in one panel.
 #'
-#' @param data A tibble of samples from [read_fcs()].
-#' @param workspace A workspace from [new_workspace()]. `NULL` uses the workspace attached
-#'   to `data` with [set_workspace()].
+#' @param data Data from [cyto_data()].
 #' @param population `NULL` for the whole tree, or a population name or path (see
 #'   [get_frequencies()]) for one path.
 #' @param rows A column of `data` to split rows by, such as `condition` or
@@ -41,21 +39,21 @@
 #'   the tidylayouts package.
 #' @examples
 #' \dontrun{
-#' plot_gating_scheme(samples)
-#' plot_gating_scheme(samples, population = "Tregs", ncol = 3)
-#' plot_gating_scheme(samples, population = "Tregs", rows = condition)
-#' plot_gating_scheme(samples, population = "Tregs",
+#' plot_gating_scheme(workspace)
+#' plot_gating_scheme(workspace, population = "Tregs", ncol = 3)
+#' plot_gating_scheme(workspace, population = "Tregs", rows = condition)
+#' plot_gating_scheme(workspace, population = "Tregs",
 #'                    steps = c("CD3+", "CD4+Foxp3+"), rows = sample)
-#' samples |>
+#' workspace |>
 #'   dplyr::filter(sample == "donor_3") |>
 #'   plot_gating_scheme()
 #' }
 #' @export
 plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NULL, ncol = NULL,
-                               workspace = NULL, width = 40, height = 40, ...) {
+                               width = 40, height = 40, ...) {
   rlang::check_installed("tidylayouts", reason = "to arrange the gating scheme.")
   data <- check_samples(data)
-  workspace <- resolve_workspace(data, workspace)
+  workspace <- resolve_workspace(data)
   rows <- rlang::enquo(rows)
   split <- !rlang::quo_is_null(rows)
   if (split) {
@@ -82,7 +80,7 @@ plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NUL
     path_panels(workspace, resolve_population(workspace, population)$steps)
   }
   if (length(panels) == 0) {
-    cli::cli_abort(c("The workspace has no populations to draw.", "i" = "Add them with {.fn add_population}."))
+    cli::cli_abort(c("The data has no populations to draw.", "i" = "Add them with {.fn add_population}."))
   }
   if (!is.null(steps)) {
     shown <- unique(unlist(lapply(panels, `[[`, "gates")))
@@ -102,7 +100,6 @@ plot_gating_scheme <- function(data, population = NULL, rows = NULL, steps = NUL
       data,
       x = !!p$x,
       y = !!p$y,
-      workspace = workspace,
       population = p$population,
       gates = p$gates,
       ...

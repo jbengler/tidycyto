@@ -15,7 +15,7 @@ example \code{c("TUBE NAME", "EXPERIMENT NAME")}. Matched case-insensitively;
 column names are made syntactic (\verb{TUBE NAME} becomes \code{tube_name}).}
 }
 \value{
-A cytometry tibble (see \code{\link[=set_workspace]{set_workspace()}}) with one row per file and
+A cytometry tibble (see \code{\link[=cyto_data]{cyto_data()}}) with one row per file and
 the columns:
 \itemize{
 \item \code{sample}: file name without extension.
@@ -39,10 +39,10 @@ a sample sheet with \code{dplyr::left_join()}. Use \code{\link[=get_channels]{ge
 channels and markers of each sample.
 
 A spillover matrix stored in a file (keyword \verb{$SPILLOVER}, \code{SPILL} or
-\code{SPILLOVER}) is read with it. Compensation is part of the workspace: a new
-workspace copies the files' matrix, and every sample is compensated with
-the workspace's matrix (see \code{\link[=adjust_compensation]{adjust_compensation()}}). Without a workspace,
-each file's own matrix is used.
+\code{SPILLOVER}) is read with it. Plain samples are compensated with each
+file's own matrix. \code{\link[=cyto_data]{cyto_data()}} makes them the data of an analysis, which
+starts from the files' matrix and holds one for all samples (see
+\code{\link[=adjust_compensation]{adjust_compensation()}}).
 
 FCS 3.0, 3.1 and 3.2 files in list mode are supported, with float, double
 or integer data. Spectral data must be unmixed before export.

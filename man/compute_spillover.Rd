@@ -10,7 +10,7 @@ compute_spillover(
   negative = NULL,
   positive = 0.05,
   population = NULL,
-  workspace = NULL
+  data = NULL
 )
 }
 \arguments{
@@ -27,13 +27,15 @@ control, or \code{"internal"} to use each control's own dimmest events.}
 taken as positive.}
 
 \item{population}{Optionally, a population to restrict all controls to,
-such as a scatter gate on beads or lymphocytes, from \code{workspace}.}
+such as a scatter gate on beads or lymphocytes: from the gates of
+\code{data}, or, without \code{data}, of \code{controls} (made data with
+\code{\link[=cyto_data]{cyto_data()}}).}
 
-\item{workspace}{A workspace defining \code{population}.}
+\item{data}{Data from \code{\link[=cyto_data]{cyto_data()}} with the gates \code{population} uses.}
 }
 \value{
 A spillover matrix with detector names, for
-\code{\link[=adjust_compensation]{adjust_compensation()}}. Its attribute \code{"controls"} describes what was
+\code{\link[=adjust_compensation]{adjust_compensation()}}, rounded to four significant digits. Its attribute \code{"controls"} describes what was
 used: per control the primary detector, the numbers of positive and
 negative events, and the separation between them (in standard
 deviations of the negative population; at least 5 are required).
@@ -73,7 +75,7 @@ Judge the result with \code{\link[=plot_compensation]{plot_compensation()}}.
 controls <- read_fcs("controls")
 m <- compute_spillover(controls)
 attr(m, "controls")
-samples <- samples |> adjust_compensation(m)
+workspace <- workspace |> adjust_compensation(m)
 plot_compensation(samples)
 }
 }

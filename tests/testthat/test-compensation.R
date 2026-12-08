@@ -1,24 +1,26 @@
-# Two samples whose FL1 spills into FL2 (by 0.2, or `spill12`), stored in the files.
-spill_samples <- function(spill12 = c(0.2, 0.2), env = parent.frame()) {
-  dir <- withr_local_dir(env)
-  for (i in seq_along(spill12)) {
-    spill <- diag(2)
-    spill[1, 2] <- spill12[i]
-    dimnames(spill) <- list(c("FL1-A", "FL2-A"), c("FL1-A", "FL2-A"))
-    m <- cluster_matrix()
-    m[, 3:4] <- m[, 3:4] %*% spill
-    write_test_fcs(file.path(dir, paste0("s", i, ".fcs")), m, markers = c(NA, NA, "CD4", "CD8", NA), spill = spill)
-  }
-  read_fcs(dir)
-}
-
-test_that("spillover matrices are checked and kept as a long table by detector", {
+test_that("spillover matrices are checked and kept as a sparse long table by detector", {
   m <- matrix(c(1, 0.2, 0.05, 1), 2, byrow = TRUE, dimnames = list(NULL, c("FL1-A", "FL2-A")))
   t <- spillover_table(m)
-  expect_equal(t$from, c("FL1-A", "FL1-A", "FL2-A", "FL2-A"))
-  expect_equal(t$value, c(1, 0.2, 0.05, 1))
+  # Only the values off the diagonal that are not 0.
+  expect_equal(t$from, c("FL1-A", "FL2-A"))
+  expect_equal(t$to, c("FL2-A", "FL1-A"))
+  expect_equal(t$value, c(0.2, 0.05))
   expect_equal(spillover_matrix(list(spillover = t)), check_spillover(m))
   expect_null(spillover_matrix(list(spillover = empty_spillover())))
+  # An identity matrix is no compensation.
+  expect_equal(nrow(spillover_table(check_spillover(matrix(c(1, 0, 0, 1), 2, dimnames = list(NULL, c("a", "b")))))), 0)
+
+  # Three detectors, one value: the matrix covers the detectors it names.
+  m3 <- diag(3)
+  dimnames(m3) <- rep(list(c("A", "B", "C")), 2)
+  m3["A", "C"] <- 0.1
+  t3 <- spillover_table(m3)
+  expect_equal(nrow(t3), 1)
+  expect_equal(spillover_matrix(list(spillover = t3)), matrix(c(1, 0.1, 0, 1), 2, byrow = TRUE, dimnames = list(c("A", "C"), c("A", "C"))))
+  expect_equal(spillover_value(spillover_matrix(list(spillover = t3)), "A", "C"), 0.1)
+  expect_equal(spillover_value(spillover_matrix(list(spillover = t3)), "A", "B"), 0)
+  expect_equal(spillover_value(NULL, "B", "B"), 1)
+  expect_equal(spilling_detectors(m3), c("A", "C"))
   expect_error(check_spillover(unname(m)), "detector names")
   bad <- m
   bad[1, 1] <- 2
@@ -26,23 +28,31 @@ test_that("spillover matrices are checked and kept as a long table by detector",
   expect_error(check_spillover(matrix(1, 2, 2, dimnames = list(NULL, c("a", "b")))), "singular")
 })
 
-test_that("a new workspace copies the files' matrix, or asks when they differ", {
+test_that("cyto_data starts from the files' matrix, or asks when they differ", {
   s <- spill_samples()
-  w <- new_workspace(s)
-  expect_equal(get_spillover(w)["FL1-A", "FL2-A"], 0.2)
-  expect_match(format(w), "compensated \\(2 detectors\\)")
-  expect_match(format(new_workspace(s, spillover = "none")), "not compensated")
+  d <- cyto_data(s)
+  expect_equal(get_spillover(d)["FL1-A", "FL2-A"], 0.2)
+  expect_match(format(data_entries(d)), "compensated \\(1 spillover value, 2 detectors\\)")
+  expect_equal(data_entries(d)$start, "files")
+  expect_null(get_spillover(cyto_data(s, spillover = "none")))
+  m <- get_spillover(d)
+  m["FL1-A", "FL2-A"] <- 0.1
+  from_matrix <- data_entries(cyto_data(s, spillover = m))
+  expect_equal(from_matrix$start, "none")
+  expect_equal(from_matrix$spillover$value, 0.1)
 
   differ <- spill_samples(c(0.2, 0.3))
-  expect_error(new_workspace(differ), "2 different spillover matrices")
-  expect_equal(get_spillover(new_workspace(differ, spillover = "s2"))["FL1-A", "FL2-A"], 0.3)
-  # Verbs on samples without a workspace start one the same way.
-  expect_error(add_gate(differ, "x", gate_interval(CD4, min = 1)), "different spillover")
+  expect_error(cyto_data(differ), "2 different spillover matrices")
+  expect_equal(get_spillover(cyto_data(differ, spillover = "s2"))["FL1-A", "FL2-A"], 0.3)
+  expect_equal(data_entries(cyto_data(differ, spillover = "s2"))$start, "s2")
+  expect_error(cyto_data(s, spillover = 1), "must be")
+  # Verbs need data: no silent start on plain samples.
+  expect_error(add_gate(s, "x", gate_interval(CD4, min = 1)), "cyto_data")
 })
 
 test_that("every sample is compensated with the workspace's matrix", {
   s <- spill_samples(c(0.2, 0.3))
-  s <- set_workspace(s, new_workspace(s, spillover = "s1"))
+  s <- attach_ws(s, new_workspace(s, spillover = "s1"))
   cd8 <- get_events(s, CD8)
   # Sample 1 is compensated exactly; sample 2 keeps 0.1 of its CD4 signal in CD8.
   cd4_events <- 101:400
@@ -56,7 +66,7 @@ test_that("compensation changes which events fall into gates", {
   ws <- new_workspace(s) |>
     add_gate("CD8+", gate_interval(CD8, min = 1000)) |>
     add_population("CD8 T", "CD8+")
-  s <- set_workspace(s, ws)
+  s <- attach_ws(s, ws)
   expect_equal(get_frequencies(s, "CD8 T")$count, c(200L, 200L))
   # Without compensation, the CD4+ events (spilling 0.2 x 1e4 into CD8) count too.
   off <- adjust_compensation(s, "none")
@@ -65,46 +75,55 @@ test_that("compensation changes which events fall into gates", {
 
 test_that("compensation is changed with verbs, by detector or channel name", {
   s <- spill_samples()
-  s <- set_workspace(s, new_workspace(s))
+  s <- attach_ws(s, new_workspace(s))
   s2 <- adjust_spillover(s, CD4, CD8, 0.25)
   expect_equal(get_spillover(s2)["FL1-A", "FL2-A"], 0.25)
-  w <- adjust_spillover(get_workspace(s), "FL2-A", "FL1-A", 0.01)
+  w <- adjust_spillover(data_entries(s), "FL2-A", "FL1-A", 0.01)
   expect_equal(get_spillover(w)["FL2-A", "FL1-A"], 0.01)
-  expect_error(adjust_spillover(w, CD4, CD8, 0.1), "no detectors")
   expect_error(adjust_spillover(w, "FL1-A", "FL1-A", 0.5), "diagonal")
   expect_error(adjust_spillover(w, "FL1-A", "FL2-A", NA), "finite")
+  expect_error(adjust_spillover(s, CD4, nope, 0.1), "Can't find")
+  # 0 removes a value; values can be set without a matrix.
+  zero <- adjust_spillover(w, "FL2-A", "FL1-A", 0)
+  expect_equal(nrow(zero$spillover), 1)
+  none <- adjust_spillover(zero, "FL1-A", "FL2-A", 0)
+  expect_null(get_spillover(none))
+  expect_equal(get_spillover(adjust_spillover(none, "FL1-A", "FL2-A", 0.2)), get_spillover(data_entries(s)))
+  expect_error(adjust_spillover(w, "FL2-A", "FL1-A", 5), "singular")
+  # Detectors are checked against the samples when the workspace is used.
+  expect_error(get_events(attach_ws(s, adjust_spillover(w, "X", "Y", 0.1)), CD4), "doesn't have")
 
   expect_null(get_spillover(adjust_compensation(w, "none")))
   m <- get_spillover(w)
   expect_equal(get_spillover(adjust_compensation(new_workspace(), m)), m)
-  expect_error(adjust_compensation(w, "s1"), "needs samples")
+  expect_error(adjust_compensation(w, "s1"), "needs the samples")
   expect_equal(get_spillover(adjust_compensation(s, "s1"))["FL1-A", "FL2-A"], 0.2)
   # A matrix for detectors the samples don't have stops when it is used.
   other <- m
   dimnames(other) <- list(c("X", "Y"), c("X", "Y"))
   expect_error(adjust_compensation(s, other), "doesn't have")
-  expect_error(get_events(set_workspace(s, adjust_compensation(w, other)), CD4), "doesn't have")
+  expect_error(get_events(attach_ws(s, adjust_compensation(w, other)), CD4), "doesn't have")
 })
 
-test_that("the spillover table is saved with the workspace and checked when read", {
+test_that("a spillover table changed by hand is checked", {
   s <- spill_samples()
   w <- adjust_spillover(new_workspace(s), "FL1-A", "FL2-A", 1 / 3)
-  dir <- withr_local_dir()
-  write_workspace(w, dir)
-  expect_identical(read_workspace(dir), w)
-  sp <- utils::read.csv(file.path(dir, "spillover.csv"))
-  expect_equal(names(sp), c("from", "to", "value"))
-  utils::write.csv(sp[-2, ], file.path(dir, "spillover.csv"), row.names = FALSE)
-  expect_error(read_workspace(dir), "incomplete spillover table")
-  sp$value[1] <- 2
-  utils::write.csv(sp, file.path(dir, "spillover.csv"), row.names = FALSE)
-  expect_error(read_workspace(dir), "diagonal")
+  expect_equal(names(w$spillover), c("from", "to", "value"))
+  expect_equal(nrow(w$spillover), 1)
+  expect_identical(validate_workspace(w), w)
+  twice <- w
+  twice$spillover <- rbind(w$spillover, w$spillover)
+  expect_error(validate_workspace(twice), "pair of detectors twice")
+  diagonal <- w
+  diagonal$spillover <- rbind(w$spillover, tibble::tibble(from = "FL1-A", to = "FL1-A", value = 1))
+  expect_error(validate_workspace(diagonal), "diagonal")
+  expect_error(check_data(attach_ws(s, diagonal)), "diagonal")
 })
 
 test_that("plot_compensation draws every channel against every other", {
   skip_if_not_installed("tidylayouts")
   s <- spill_samples()
-  s <- set_workspace(s, new_workspace(s))
+  s <- attach_ws(s, new_workspace(s))
   l <- plot_compensation(s, max_events = 200)
   expect_s3_class(l, "tidylayout")
   expect_no_error(tidylayouts::save_layout(l, tempfile(fileext = ".png")))
@@ -122,7 +141,7 @@ test_that("the compensation tab edits values and replaces the matrix", {
   shiny::testServer(app$server, {
     session$setInputs(tab = "compensation", comp_view = "", comp_channels = c("FL1-A", "FL2-A"),
                       parent = "", x = "FSC_A", y = "SSC_A", type = "polygon", view = "", split = "sample")
-    expect_equal(output$comp_summary, "One matrix for all samples, 2 detectors.")
+    expect_equal(output$comp_summary, "One matrix for all samples, 1 spillover value.")
     expect_no_error(output$comp_grid)
     expect_match(as.character(output$comp_table$html), "20.0")
 
@@ -142,12 +161,25 @@ test_that("the compensation tab edits values and replaces the matrix", {
     expect_identical(get_spillover(state$workspace)["FL1-A", "FL2-A"], 0.25)
 
     # Replace with a file's matrix, or none.
+    # Each sets where the printed code starts (cyto_data(spillover = )).
     session$setInputs(comp_source = "s2", comp_use = 1)
     expect_equal(get_spillover(state$workspace)["FL1-A", "FL2-A"], 0.3)
+    expect_equal(state$workspace$start, "s2")
+    expect_match(code_text(data_code(state$workspace)), "spillover = \"s2\"", fixed = TRUE)
     session$setInputs(comp_source = "none", comp_use = 2)
     expect_null(get_spillover(state$workspace))
-    expect_match(as.character(output$comp_pair_ui$html), "Click a panel")
-    expect_equal(output$comp_summary, "Not compensated.")
+    expect_equal(state$workspace$start, "none")
+    expect_equal(output$comp_summary, "Not compensated: no spillover values.")
+    # Without a matrix, the grid and table still show every fluorescence
+    # channel, and the first value can be typed.
+    expect_no_error(output$comp_grid)
+    expect_match(as.character(output$comp_table$html), "0.0")
+    session$setInputs(comp_value = 12)
+    session$elapse(700)
+    expect_equal(state$workspace$spillover$value, 0.12)
+    session$setInputs(comp_value = 0)
+    session$elapse(700)
+    expect_equal(nrow(state$workspace$spillover), 0)
   })
 })
 

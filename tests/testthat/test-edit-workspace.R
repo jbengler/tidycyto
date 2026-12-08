@@ -61,7 +61,7 @@ test_that("save dialog helpers pick sensible defaults", {
 
 test_that("gates are orange-red on a white halo, thicker in the gadget", {
   s <- cluster_samples()
-  p <- plot_events(s, FSC_A, SSC_A, workspace = cluster_workspace())
+  p <- plot_events(attach_ws(s, cluster_workspace()), FSC_A, SSC_A)
   paths <- function(p) Filter(function(l) inherits(l$geom, "GeomPath") && ".gx" %in% names(l$data), p$layers)
   # The halo first (under the line), then the line.
   halo <- paths(p)[[1]]$aes_params
@@ -95,7 +95,7 @@ test_that("the gadget server saves, replaces and deletes proposed gates", {
     expect_false("CD4 box" %in% state$workspace$gates$gate)
     session$setInputs(save_name = "CD4 box", save_confirm = 2)
     expect_true("CD4 box" %in% state$workspace$gates$gate)
-    expect_equal(get_frequencies(s, "CD4 box", workspace = state$workspace)$count, c(300L, 300L))
+    expect_equal(get_frequencies(attach_ws(s, state$workspace), "CD4 box")$count, c(300L, 300L))
     expect_equal(on_plot(), c("CD4+CD8+", "CD4 box"))
 
     # Drawing on one sample and replacing the gate only for it.
@@ -103,7 +103,7 @@ test_that("the gadget server saves, replaces and deletes proposed gates", {
     expect_equal(view_sample(), "s2")
     session$setInputs(proposal = box(20000))
     session$setInputs(save_mode = "replace", save_replace = "CD4 box", save_scope = "sample", save_confirm = 3)
-    expect_equal(get_frequencies(s, "CD4 box", workspace = state$workspace)$count, c(300L, 0L))
+    expect_equal(get_frequencies(attach_ws(s, state$workspace), "CD4 box")$count, c(300L, 0L))
 
     # Deleting removes the gate and its population.
     session$setInputs(label_action = list(gate = "CD4 box", action = "delete"))
@@ -184,7 +184,7 @@ test_that("new quadrant gates are named in the save dialog", {
     session$setInputs(save_mode = "new", save_q1 = "DP", save_q2 = "CD8 SP", save_q3 = "DN", save_q4 = "CD4 SP",
                       save_confirm = 1)
     expect_equal(state$workspace$gates$gate, c("DP", "CD8 SP", "DN", "CD4 SP"))
-    expect_equal(get_frequencies(s, "CD4 SP", workspace = state$workspace)$count, c(300L, 300L))
+    expect_equal(get_frequencies(attach_ws(s, state$workspace), "CD4 SP")$count, c(300L, 300L))
   })
 })
 
@@ -212,7 +212,7 @@ test_that("the gadget works from scratch, without any gates", {
     session$setInputs(save_mode = "new", save_name = "Cells", save_confirm = 1)
     expect_equal(state$workspace$gates$gate, "Cells")
     expect_equal(state$workspace$populations$population, "Cells")
-    expect_equal(get_frequencies(s, "Cells", workspace = state$workspace)$count, c(900L, 900L))
+    expect_equal(get_frequencies(attach_ws(s, state$workspace), "Cells")$count, c(900L, 900L))
     expect_true("Cells" %in% parent_choices(state$workspace))
     expect_equal(on_plot(), "Cells")
   })

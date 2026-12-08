@@ -4,31 +4,32 @@
 \alias{adjust_channel}
 \title{Adjust a channel's axis}
 \usage{
-adjust_channel(x, channel, transform = NULL, decades = NULL)
+adjust_channel(x, channel, transform = NULL, w = NULL, decades = NULL)
 }
 \arguments{
-\item{x}{A workspace from \code{\link[=new_workspace]{new_workspace()}}, or a tibble of samples: then the
-workspace attached with \code{\link[=set_workspace]{set_workspace()}} is updated (a new one is started from
-the samples if none is attached), and the samples are returned.}
+\item{x}{Data from \code{\link[=cyto_data]{cyto_data()}}.}
 
 \item{channel}{The channel, as a name or string (see \code{\link[=get_channels]{get_channels()}}).}
 
 \item{transform}{A transform from \code{\link[=transform_logicle]{transform_logicle()}} or
 \code{\link[=transform_arcsinh]{transform_arcsinh()}}, or \code{"linear"}. \code{NULL} keeps the current one.}
 
+\item{w}{Shorthand for a logicle transform with this width of the linear
+region around zero (see \code{\link[=transform_logicle]{transform_logicle()}}): the other parameters of
+a logicle transform stay, any other transform becomes logicle with
+default parameters. Not together with \code{transform}.}
+
 \item{decades}{The axis range \code{c(neg, pos)} in decades, from \code{-10^neg} to
 \code{10^pos}, as in \code{\link[=decades]{decades()}}; \code{NA} keeps the default end of the transform's
 display range, so \code{c(NA, NA)} resets it. \code{NULL} keeps the current range.}
 }
 \value{
-The updated workspace, or the samples with the updated workspace
-attached.
+\code{x}, updated.
 }
 \description{
 Every channel has one transform and one axis range for the whole
-experiment, stored in the workspace's \code{channels} table: \code{\link[=plot_events]{plot_events()}},
-\code{\link[=plot_gating_scheme]{plot_gating_scheme()}} and \code{\link[=edit_workspace]{edit_workspace()}} all use them, so a channel looks
-the same in every plot, and the settings are saved with \code{\link[=write_workspace]{write_workspace()}}.
+experiment, kept in the data: \code{\link[=plot_events]{plot_events()}}, \code{\link[=plot_gating_scheme]{plot_gating_scheme()}} and
+\code{\link[=cyto_gadget]{cyto_gadget()}} all use them, so a channel looks the same in every plot.
 }
 \details{
 Changing a channel's transform changes how it is displayed, not which
@@ -36,6 +37,9 @@ events are inside a gate: every gate keeps the transform it was drawn in,
 and its outline is drawn correctly on any axis.
 }
 \examples{
-new_workspace() |>
+\dontrun{
+workspace <- cyto_data(fcs) |> adjust_channel(CD4, w = 0.8)
+workspace <- workspace |>
   adjust_channel(CD4, transform = transform_logicle(w = 1), decades = c(2, 5))
+}
 }

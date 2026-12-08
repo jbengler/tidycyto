@@ -24,13 +24,13 @@
 #' `split_plot()`, `save_plot()` and so on. Every metadata column of `data` is
 #' available for `split_plot()`.
 #'
-#' @param data A tibble of samples from [read_fcs()], usually filtered to the
-#'   samples you want to show.
+#' @param data Data from [cyto_data()], usually filtered to the samples you
+#'   want to show: its gates are drawn, and its channel settings used for the
+#'   axes. Plain samples from [read_fcs()] work too, for a quick look: each
+#'   is compensated with its file's own matrix, axes are estimated from the
+#'   events, and there are no gates.
 #' @param x,y Channels to plot, as names or strings (see [get_channels()]). Omit
 #'   `y` for a histogram.
-#' @param workspace A workspace from [new_workspace()]. Its gates are drawn, and its
-#'   channel transforms are used for the axes. `NULL` uses the workspace attached
-#'   to `data` with [set_workspace()], if any.
 #' @param population The population to plot: a population name or a path of gates
 #'   such as `"Cells > Live"` (see [get_frequencies()]). `NULL` plots all
 #'   events. Several populations are stacked, with their name in a
@@ -53,7 +53,7 @@
 #' @param gate_names Whether to write the gate name with the percentage (above
 #'   it).
 #' @param x_transform,y_transform Axis transform: `"auto"` (the channel's
-#'   transform in `workspace`, see [adjust_channel()], otherwise that of a drawn
+#'   transform in the data, see [adjust_channel()], otherwise that of a drawn
 #'   gate, otherwise logicle with `w` estimated from the data for fluorescence
 #'   and linear for scatter and time),
 #'   `"logicle"`, `"arcsinh"`, `"linear"`, or a transform object from
@@ -61,7 +61,7 @@
 #' @param x_decades,y_decades Trim a biexponential axis to `c(neg, pos)`
 #'   decades: the axis runs from `-10^neg` to `10^pos`, see [decades()].
 #'   `neg = 0` starts the axis at zero; `NA` keeps the default end. `NULL`
-#'   uses the channel's range in the workspace (see [adjust_channel()]), or the
+#'   uses the channel's range in the data (see [adjust_channel()]), or the
 #'   full range.
 #' @param max_events Maximum number of events per sample, see [get_events()].
 #' @param bins Number of bins per axis.
@@ -101,7 +101,7 @@
 #' plot_events(samples, CD4, Foxp3, population = "Cells > Live")
 #' }
 #' @export
-plot_events <- function(data, x, y = NULL, workspace = NULL, population = NULL, color = NULL,
+plot_events <- function(data, x, y = NULL, population = NULL, color = NULL,
                        gates = TRUE, labels = TRUE, gate_names = TRUE, x_transform = "auto",
                        y_transform = "auto", x_decades = NULL, y_decades = NULL, max_events = Inf,
                        bins = 256, smooth = 1, style = "viridis", colors = NULL) {
@@ -118,7 +118,7 @@ plot_events <- function(data, x, y = NULL, workspace = NULL, population = NULL, 
       "i" = "For a histogram of {.field {x_key}}, leave out {.arg y}."
     ))
   }
-  workspace <- resolve_workspace(data, workspace, required = !is.null(population))
+  workspace <- resolve_workspace(data, required = !is.null(population))
   data <- compensate(data, workspace)
   if (!(isTRUE(gates) || isFALSE(gates) || is.character(gates))) {
     cli::cli_abort("{.arg gates} must be {.code TRUE}, {.code FALSE} or gate names.")

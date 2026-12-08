@@ -1,4 +1,4 @@
-# Compensation tab of edit_workspace() ----------------------------------------------------
+# Compensation tab of cyto_gadget() --------------------------------------------------------
 #
 # Left: where the matrix comes from (a file's matrix, or none) and what to
 # show. Middle: the N x N grid of plot_compensation(), as an image that is
@@ -95,11 +95,18 @@ compensation_server <- function(input, output, session, state, data, samples, no
     i <- match(det, info$detector)
     ifelse(is.na(i), det, info$name[i])
   }
+  # Every fluorescence detector can spill into every other; the matrix names
+  # only those with values.
+  fluor <- info$detector[info$type == "fluorescence"]
   spill <- shiny::reactive(spillover_matrix(state$workspace))
 
   output$comp_summary <- shiny::renderText({
-    m <- spill()
-    if (is.null(m)) "Not compensated." else sprintf("One matrix for all samples, %d detectors.", ncol(m))
+    n <- nrow(state$workspace$spillover)
+    if (n == 0) {
+      "Not compensated: no spillover values."
+    } else {
+      sprintf("One matrix for all samples, %d spillover value%s.", n, if (n == 1) "" else "s")
+    }
   })
 
   # Replace the matrix: a file's own, or none.
@@ -109,27 +116,24 @@ compensation_server <- function(input, output, session, state, data, samples, no
       notify("Choose a file's matrix or no compensation first.", "warning")
       return()
     }
-    m <- if (identical(src, "none")) NULL else get_file_spillover(data, src)
-    state$workspace <- adjust_compensation(state$workspace, m %||% "none")
-    notify(if (is.null(m)) "Compensation turned off." else paste0("Now compensated with the matrix of ", src, "."))
+    # The start of the printed code: cyto_data(spillover = <src>).
+    state$workspace <- set_spillover_start(state$workspace, data, src)
+    notify(if (identical(src, "none")) "Compensation turned off." else paste0("Now compensated with the matrix of ", src, "."))
   })
 
   output$comp_channels_ui <- shiny::renderUI({
-    m <- spill()
-    if (is.null(m)) {
-      return(shiny::helpText("Without a matrix there is nothing to compensate."))
+    selected <- intersect(shiny::isolate(input$comp_channels), fluor)
+    if (length(selected) < 2) {
+      spilling <- intersect(fluor, spilling_detectors(shiny::isolate(spill())))
+      selected <- utils::head(c(spilling, setdiff(fluor, spilling)), 5)
+      selected <- fluor[fluor %in% selected]
     }
-    det <- colnames(m)
-    selected <- intersect(shiny::isolate(input$comp_channels), det)
-    if (length(selected) < 2) selected <- utils::head(det, 5)
-    shiny::checkboxGroupInput("comp_channels", "Channels", choices = stats::setNames(det, label(det)), selected = selected)
+    shiny::checkboxGroupInput("comp_channels", "Channels", choices = stats::setNames(fluor, label(fluor)), selected = selected)
   })
 
   # The grid as an image of exactly the layout's size, so clicks map to panels.
   grid <- shiny::reactive({
-    m <- spill()
-    shiny::validate(shiny::need(!is.null(m), "Not compensated: choose a matrix on the left."))
-    det <- intersect(input$comp_channels, colnames(m))
+    det <- intersect(input$comp_channels, fluor)
     shiny::validate(shiny::need(length(det) >= 2, "Choose at least two channels on the left."))
     d <- if (is.null(input$comp_view) || identical(input$comp_view, "")) data else data[samples == input$comp_view, ]
     width <- session$clientData$output_comp_grid_width %||% 900
@@ -139,7 +143,7 @@ compensation_server <- function(input, output, session, state, data, samples, no
     # minus room for axis labels; a grid that is still too large is scaled
     # down in the browser.
     size <- max(18, min(45, min(width, height) * 25.4 / 96 / n - 20))
-    layout <- plot_compensation(d, channels = short(det), workspace = state$workspace, size = size,
+    layout <- plot_compensation(new_cyto_tbl(d, state$workspace), channels = short(det), size = size,
                                 max_events = min(max_events, 3000))
     list(file = layout_png(layout), detectors = det)
   })
@@ -155,9 +159,8 @@ compensation_server <- function(input, output, session, state, data, samples, no
   pair <- shiny::reactiveVal(NULL)
   shiny::observeEvent(input$comp_pair, {
     p <- input$comp_pair
-    m <- spill()
-    if (is.null(m) || !is.character(p$from) || !is.character(p$to) || p$from == p$to ||
-        !all(c(p$from, p$to) %in% colnames(m))) {
+    if (!is.character(p$from) || !is.character(p$to) || p$from == p$to ||
+        !all(c(p$from, p$to) %in% fluor)) {
       return()
     }
     pair(list(from = p$from, to = p$to))
@@ -166,12 +169,12 @@ compensation_server <- function(input, output, session, state, data, samples, no
     p <- pair()
     session$sendCustomMessage("tc_comp_pair", if (is.null(p)) list() else p)
   })
-  shown_value <- function(m, p) round(100 * m[p$from, p$to], 4)
+  shown_value <- function(m, p) round(100 * spillover_value(m, p$from, p$to), 4)
 
   output$comp_pair_ui <- shiny::renderUI({
     p <- pair()
     m <- shiny::isolate(spill())
-    if (is.null(p) || is.null(m) || !all(c(p$from, p$to) %in% colnames(m))) {
+    if (is.null(p)) {
       return(shiny::helpText("Click a panel of the grid, or a value below, to change it."))
     }
     shiny::tagList(
@@ -183,8 +186,7 @@ compensation_server <- function(input, output, session, state, data, samples, no
   shiny::observeEvent(spill(), {
     p <- pair()
     m <- spill()
-    if (is.null(p) || is.null(m) || !all(c(p$from, p$to) %in% colnames(m))) {
-      pair(NULL)
+    if (is.null(p)) {
       return()
     }
     if (!identical(input$comp_value, shown_value(m, p))) {
@@ -198,7 +200,7 @@ compensation_server <- function(input, output, session, state, data, samples, no
     p <- pair()
     m <- spill()
     v <- value()
-    if (is.null(p) || is.null(m) || !is.numeric(v) || length(v) != 1 || is.na(v) ||
+    if (is.null(p) || !is.numeric(v) || length(v) != 1 || is.na(v) ||
         abs(v - shown_value(m, p)) < 1e-9) {
       return()
     }
@@ -215,11 +217,8 @@ compensation_server <- function(input, output, session, state, data, samples, no
 
   output$comp_table <- shiny::renderUI({
     m <- spill()
-    if (is.null(m)) {
-      return(NULL)
-    }
     p <- pair()
-    det <- colnames(m)
+    det <- fluor
     header <- shiny::tags$tr(shiny::tags$th(""), lapply(det, function(d) shiny::tags$th(title = label(d), short(d))))
     rows <- lapply(det, function(f) {
       shiny::tags$tr(
@@ -230,7 +229,8 @@ compensation_server <- function(input, output, session, state, data, samples, no
           }
           selected <- !is.null(p) && identical(p$from, f) && identical(p$to, t)
           shiny::tags$td(`data-from` = f, `data-to` = t, class = if (selected) "selected",
-                         title = paste(label(f), "into", label(t)), formatC(100 * m[f, t], format = "f", digits = 1))
+                         title = paste(label(f), "into", label(t)),
+                         formatC(100 * spillover_value(m, f, t), format = "f", digits = 1))
         })
       )
     })
@@ -296,7 +296,7 @@ controls_server <- function(input, output, session, state, data, controls, notif
       row <- a$controls[k, ]
       ch <- rlang::sym(ctrl_info$name[match(row$detector, ctrl_info$detector)])
       d <- controls[ctrl_names == row$sample, ]
-      p <- rlang::inject(plot_events(d, !!ch, workspace = raw, gates = FALSE, max_events = 20000)) +
+      p <- rlang::inject(plot_events(new_cyto_tbl(d, raw), !!ch, gates = FALSE, max_events = 20000)) +
         ggplot2::facet_null() +
         ggplot2::geom_vline(xintercept = row$cut_positive, colour = gate_colour, linewidth = 0.5)
       if (!is.na(row$cut_negative)) {

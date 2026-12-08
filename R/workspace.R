@@ -1,6 +1,9 @@
-# Workspace object ------------------------------------------------------------------
+# Entries --------------------------------------------------------------------------------
 #
-# A workspace is a set of plain tibbles without list-columns:
+# What is decided by hand in an analysis (the "entries") is kept as a set of
+# plain tibbles without list-columns, attached to the samples by cyto_data()
+# (see cyto-tbl.R). Internally this set is called a workspace; the API has no
+# function or argument of that name.
 # * gates:       one row per gate (geometry type, channels, the transforms it
 #                was drawn in).
 # * vertices:    one row per vertex; `sample` is NA for the default shape and
@@ -8,55 +11,17 @@
 # * populations: one row per step of a named population's path through gates;
 #                `negate` marks NOT steps.
 # * channels:    default transform per channel, for new gates and plots.
-# * spillover:   the spillover matrix, one row per pair of detectors (see
-#                compensation.R); empty for no compensation.
-# It holds no event data, so it can be saved, swapped and compared freely.
+# * spillover:   the spillover matrix, one row per pair of detectors whose
+#                spillover is not 0 (see compensation.R); empty for none.
+# Two fields record how the data object was made, for the code cyto_gadget()
+# prints (see workspace-code.R):
+# * input:       the expression cyto_data() was given its samples as.
+# * start:       the compensation it started with: "files", "none" or a
+#                sample name, and `start_spillover`, that matrix's table.
 
-#' Create a workspace
-#'
-#' A workspace holds what is decided by hand in an analysis: the
-#' compensation, the channel settings, the gates and the populations. It holds
-#' no event data: the same workspace is applied to any set of samples, saved
-#' with [write_workspace()], and alternative workspaces can be kept side by
-#' side and swapped. [workspace_format] specifies the tables.
-#'
-#' A workspace is a list of five tibbles, which can be inspected, filtered and
-#' joined with dplyr:
-#'
-#' * `gates`: one row per gate, with its type, channels and the axis
-#'   transforms it was drawn in.
-#' * `vertices`: one row per vertex of every gate, in linear data units.
-#'   Rows with a `sample` are per-sample adjustments (see [adjust_gate()]).
-#' * `populations`: one row per step of each population, see
-#'   [add_population()].
-#' * `channels`: the default transform of every channel, used for new gates
-#'   and for plots, so axes are the same across the whole experiment.
-#' * `spillover`: the spillover matrix all samples are compensated with, one
-#'   row per pair of detectors (see [adjust_compensation()]).
-#'
-#' @param samples A tibble of samples from [read_fcs()]. If given, the
-#'   spillover matrix is taken from their FCS files, and channel transforms
-#'   are set up from the compensated data: logicle with the width of the linear
-#'   region estimated from the pooled events for fluorescence channels, linear
-#'   for scatter and time. Without samples, channel transforms are added with
-#'   defaults as gates are added.
-#' @param max_events Events per sample used to estimate the transforms.
-#' @param spillover The spillover matrix to start with. `NULL` takes the
-#'   matrix stored in the samples' FCS files, and stops if the files hold
-#'   different ones. Otherwise a sample name (that sample's file matrix), a
-#'   matrix, or `"none"`; see [adjust_compensation()].
-#'
-#' @returns A workspace.
-#' @seealso [add_gate()], [add_population()], [adjust_compensation()],
-#'   [write_workspace()], [workspace_format]
-#' @examples
-#' \dontrun{
-#' workspace <- new_workspace(samples) |>
-#'   add_gate("Cells", gate_polygon(FSC_A, SSC_A, cells_vertices)) |>
-#'   add_gate("CD4+", gate_interval(CD4, min = 3000)) |>
-#'   add_population("CD4 T cells", "Cells > CD4+")
-#' }
-#' @export
+# Entries without samples: empty, or started from samples (their files'
+# spillover matrix, and transforms estimated from their events). Internal:
+# users start with cyto_data().
 new_workspace <- function(samples = NULL, max_events = 10000, spillover = NULL) {
   workspace <- new_workspace_object(
     gates = empty_gates(),
@@ -77,30 +42,36 @@ new_workspace <- function(samples = NULL, max_events = 10000, spillover = NULL) 
   workspace
 }
 
-new_workspace_object <- function(gates, vertices, populations, channels, spillover) {
+new_workspace_object <- function(gates, vertices, populations, channels, spillover,
+                                 input = NULL, start = "none", start_spillover = empty_spillover()) {
   structure(
     list(gates = gates, vertices = vertices, populations = populations, channels = channels,
-         spillover = spillover),
+         spillover = spillover, input = input, start = start, start_spillover = start_spillover),
     class = "tidycyto_workspace"
   )
 }
 
-#' Test if an object is a workspace
-#'
-#' @param x An object.
-#' @returns `TRUE` if `x` is a workspace from [new_workspace()], otherwise `FALSE`.
-#' @export
 is_workspace <- function(x) {
   inherits(x, "tidycyto_workspace")
 }
 
 check_workspace_arg <- function(workspace, arg = rlang::caller_arg(workspace), call = rlang::caller_env()) {
   if (!is_workspace(workspace)) {
-    cli::cli_abort(
-      c("{.arg {arg}} must be a workspace.", "i" = "Create one with {.fn new_workspace}."),
-      call = call
-    )
+    cli::cli_abort("{.arg {arg}} must be data from {.fn cyto_data}.", call = call)
   }
+  workspace
+}
+
+# Channels without a setting get a transform estimated from the samples: the
+# gadget's start on new data (see cyto_gadget()). Settings that exist stay.
+estimate_missing_channels <- function(workspace, samples, max_events = 10000) {
+  info <- vctrs::vec_data(samples$events)[[1]]$channels
+  if (all(info$name %in% workspace$channels$channel)) {
+    return(workspace)
+  }
+  estimated <- channels_from_samples(compensate(samples, workspace), max_events)
+  new <- estimated[!estimated$channel %in% workspace$channels$channel, , drop = FALSE]
+  workspace$channels <- vctrs::vec_rbind(workspace$channels, new)
   workspace
 }
 
@@ -202,15 +173,13 @@ channel_transform <- function(workspace, channel) {
 
 #' Add, adjust and remove gates
 #'
-#' * `add_gate()` adds a gate to a workspace. Quadrant gates add four gates.
+#' * `add_gate()` adds a gate. Quadrant gates add four gates.
 #' * `adjust_gate()` changes the shape of a gate, for all samples or, with
 #'   `sample`, only for some. Per-sample shapes cover samples that need a
 #'   nudged gate, for example after a shift between batches.
 #' * `remove_gate()` removes a gate that no population uses.
 #'
-#' @param x A workspace from [new_workspace()], or a tibble of samples: then the
-#'   workspace attached with [set_workspace()] is updated (a new one is started from
-#'   the samples if none is attached), and the samples are returned.
+#' @param x Data from [cyto_data()].
 #' @param name Gate name. For quadrant gates, `NULL` (names from
 #'   [gate_quadrant()]) or four names. For `adjust_gate()` on a quadrant gate,
 #'   the name of any of its four gates; all four move together.
@@ -219,13 +188,14 @@ channel_transform <- function(workspace, channel) {
 #'   the same type and channels.
 #' @param sample Sample names (values of the `sample` column of
 #'   [read_fcs()]) to adjust the gate for. `NULL` changes the default shape.
-#' @returns The updated workspace, or the samples with the updated workspace
-#'   attached.
+#' @returns `x`, updated.
 #' @examples
-#' g <- new_workspace() |>
+#' \dontrun{
+#' workspace <-
+#'   cyto_data(fcs) |>
 #'   add_gate("CD4+", gate_interval(CD4, min = 3000)) |>
 #'   adjust_gate("CD4+", gate_interval(CD4, min = 4000), sample = "donor_7")
-#' g$vertices
+#' }
 #' @export
 add_gate <- function(x, name = NULL, gate) {
   update_workspace(x, function(workspace) {
@@ -398,14 +368,16 @@ remove_gate <- function(x, name) {
 #' @param name Name of the population, for example `"Tregs"`.
 #' @param path The path, as a single string with steps separated by `>`, or as
 #'   a character vector of gate names.
-#' @returns The updated workspace, or the samples with the updated workspace
-#'   attached.
+#' @returns `x`, updated.
 #' @examples
-#' new_workspace() |>
+#' \dontrun{
+#' workspace <-
+#'   cyto_data(fcs) |>
 #'   add_gate("CD4+", gate_interval(CD4, min = 3000)) |>
 #'   add_gate("Foxp3+", gate_interval(Foxp3, min = 800)) |>
 #'   add_population("Tregs", "CD4+ > Foxp3+") |>
 #'   add_population("Tconv", "CD4+ > !Foxp3+")
+#' }
 #' @export
 add_population <- function(x, name, path) {
   update_workspace(x, function(workspace) {
@@ -476,7 +448,11 @@ path_label <- function(gate, negate) {
 
 compensation_summary <- function(workspace) {
   m <- spillover_matrix(workspace)
-  if (is.null(m)) "not compensated" else sprintf("compensated (%d detectors)", ncol(m))
+  if (is.null(m)) {
+    return("not compensated")
+  }
+  n <- nrow(workspace$spillover)
+  sprintf("compensated (%d spillover value%s, %d detectors)", n, if (n == 1) "" else "s", ncol(m))
 }
 
 #' @export
@@ -486,7 +462,7 @@ format.tidycyto_workspace <- function(x, ...) {
   n_over <- length(unique(stats::na.omit(x$vertices$sample)))
   c(
     sprintf(
-      "<workspace> %d gate%s, %d population%s, %d channel%s%s, %s",
+      "<entries> %d gate%s, %d population%s, %d channel%s%s, %s",
       n_gates, if (n_gates == 1) "" else "s",
       n_pops, if (n_pops == 1) "" else "s",
       nrow(x$channels), if (nrow(x$channels) == 1) "" else "s",
@@ -553,8 +529,8 @@ gating_tree <- function(workspace) {
 }
 
 
-# Gating verbs take a workspace or a tibble of samples. For samples, `f` updates
-# the attached workspace, started from the samples if there is none.
+# Verbs take data from cyto_data(), whose entries `f` updates, or (internally,
+# in the gadget and tests) the entries themselves.
 update_workspace <- function(x, f, call = rlang::caller_env()) {
   # Errors raised inside `f` should name the verb, not `f(x)`.
   verb_call <- rlang::frame_call(call)
@@ -569,18 +545,19 @@ update_workspace <- function(x, f, call = rlang::caller_env()) {
   if (is_workspace(x)) {
     return(run(x))
   }
-  if (is.data.frame(x) && is_events(x$events)) {
-    workspace <- attr(x, "workspace", exact = TRUE)
-    if (is.null(workspace)) {
-      cli::cli_inform(c("i" = "No workspace attached; starting a new one with channel transforms from the samples."))
-      workspace <- new_workspace(x)
-    }
-    return(set_workspace(x, run(workspace)))
+  if (is_cyto_data(x)) {
+    return(new_cyto_tbl(check_samples(x), run(data_entries(x))))
   }
-  cli::cli_abort(
-    "{.arg x} must be a workspace from {.fn new_workspace} or a tibble of samples from {.fn read_fcs}.",
-    call = call
-  )
+  if (is.data.frame(x) && is_events(x$events)) {
+    cli::cli_abort(
+      c(
+        "{.arg x} must be data from {.fn cyto_data}, not plain samples.",
+        "i" = "Start with {.code workspace <- cyto_data(samples)}."
+      ),
+      call = call
+    )
+  }
+  cli::cli_abort("{.arg x} must be data from {.fn cyto_data}.", call = call)
 }
 
 
@@ -589,9 +566,8 @@ update_workspace <- function(x, f, call = rlang::caller_env()) {
 #' Adjust a channel's axis
 #'
 #' Every channel has one transform and one axis range for the whole
-#' experiment, stored in the workspace's `channels` table: [plot_events()],
-#' [plot_gating_scheme()] and [edit_workspace()] all use them, so a channel looks
-#' the same in every plot, and the settings are saved with [write_workspace()].
+#' experiment, kept in the data: [plot_events()], [plot_gating_scheme()] and
+#' [cyto_gadget()] all use them, so a channel looks the same in every plot.
 #'
 #' Changing a channel's transform changes how it is displayed, not which
 #' events are inside a gate: every gate keeps the transform it was drawn in,
@@ -601,17 +577,31 @@ update_workspace <- function(x, f, call = rlang::caller_env()) {
 #' @param channel The channel, as a name or string (see [get_channels()]).
 #' @param transform A transform from [transform_logicle()] or
 #'   [transform_arcsinh()], or `"linear"`. `NULL` keeps the current one.
+#' @param w Shorthand for a logicle transform with this width of the linear
+#'   region around zero (see [transform_logicle()]): the other parameters of
+#'   a logicle transform stay, any other transform becomes logicle with
+#'   default parameters. Not together with `transform`.
 #' @param decades The axis range `c(neg, pos)` in decades, from `-10^neg` to
 #'   `10^pos`, as in [decades()]; `NA` keeps the default end of the transform's
 #'   display range, so `c(NA, NA)` resets it. `NULL` keeps the current range.
-#' @returns The updated workspace, or the samples with the updated workspace
-#'   attached.
+#' @returns `x`, updated.
 #' @examples
-#' new_workspace() |>
+#' \dontrun{
+#' workspace <- cyto_data(fcs) |> adjust_channel(CD4, w = 0.8)
+#' workspace <- workspace |>
 #'   adjust_channel(CD4, transform = transform_logicle(w = 1), decades = c(2, 5))
+#' }
 #' @export
-adjust_channel <- function(x, channel, transform = NULL, decades = NULL) {
+adjust_channel <- function(x, channel, transform = NULL, w = NULL, decades = NULL) {
   channel <- rlang::as_string(rlang::ensym(channel))
+  if (!is.null(w)) {
+    if (!is.null(transform)) {
+      cli::cli_abort("Give {.arg transform} or {.arg w}, not both.")
+    }
+    if (!is.numeric(w) || length(w) != 1 || !is.finite(w)) {
+      cli::cli_abort("{.arg w} must be a single number.")
+    }
+  }
   update_workspace(x, function(workspace) {
     if (!is.null(transform)) {
       transform <- check_gate_transform(transform)
@@ -626,6 +616,14 @@ adjust_channel <- function(x, channel, transform = NULL, decades = NULL) {
     }
     row <- workspace$channels[i, , drop = FALSE]
     current <- transform_from_row(row, "")
+    if (!is.null(w)) {
+      p <- current$params
+      transform <- if (identical(p$type, "logicle")) {
+        transform_logicle(t = p$t, w = w, m = p$m, a = p$a)
+      } else {
+        transform_logicle(w = w)
+      }
+    }
     new <- channel_row(
       channel,
       transform %||% current,
@@ -662,4 +660,27 @@ channel_decades <- function(workspace, channel) {
     return(NULL)
   }
   c(row$decades_neg, row$decades_pos)
+}
+
+# Consistency of the tables, for workspaces whose tables were changed by hand.
+validate_workspace <- function(workspace, call = rlang::caller_env()) {
+  problem <- function(msg) cli::cli_abort(paste("The data", msg), call = call)
+  g <- workspace$gates
+  if (anyDuplicated(g$gate)) {
+    problem("has duplicated gate names.")
+  }
+  if (!all(g$type %in% c("polygon", "rectangle", "interval", "quadrant"))) {
+    problem("has unknown gate types.")
+  }
+  if (!all(workspace$vertices$gate %in% g$gate)) {
+    problem("has vertices of unknown gates.")
+  }
+  if (!all(g$gate %in% workspace$vertices$gate[is.na(workspace$vertices$sample)])) {
+    problem("has gates without default vertices.")
+  }
+  if (!all(workspace$populations$gate %in% g$gate)) {
+    problem("has populations that use unknown gates.")
+  }
+  validate_spillover_table(workspace$spillover, problem)
+  workspace
 }

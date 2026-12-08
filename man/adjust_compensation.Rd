@@ -5,7 +5,7 @@
 \alias{adjust_spillover}
 \alias{get_spillover}
 \alias{get_file_spillover}
-\title{Compensation of a workspace}
+\title{Compensation of the data}
 \usage{
 adjust_compensation(x, spillover)
 
@@ -16,21 +16,21 @@ get_spillover(x)
 get_file_spillover(data, sample = 1)
 }
 \arguments{
-\item{x}{A workspace, or a tibble of samples: then the attached workspace
-is changed (see \code{\link[=add_gate]{add_gate()}}).}
+\item{x}{Data from \code{\link[=cyto_data]{cyto_data()}}.}
 
 \item{spillover}{One of:
 \itemize{
-\item a square spillover matrix with detector names as column names;
-\item a sample name, for the matrix stored in that sample's FCS file (only
-when \code{x} is samples);
-\item \code{"none"}: no compensation.
+\item \code{"files"}: the matrix stored in the FCS files (they must agree);
+\item a sample name, for the matrix stored in that sample's FCS file;
+\item \code{"none"}: no compensation;
+\item a square spillover matrix with detector names as column names.
 }}
 
-\item{from, to}{Detectors: the dye's own detector and the one it spills
-into. When \code{x} is samples, channel names (\code{CD4}) work too.}
+\item{from, to}{Detectors, or channel names (\code{CD4}): the dye's own
+detector and the one it spills into.}
 
-\item{value}{The new spillover value.}
+\item{value}{The new spillover value, as a fraction (0.12 for 12\%); 0 for
+no spillover.}
 
 \item{data}{A tibble of samples from \code{\link[=read_fcs]{read_fcs()}}.}
 
@@ -38,40 +38,45 @@ into. When \code{x} is samples, channel names (\code{CD4}) work too.}
 }
 \value{
 \code{adjust_compensation()} and \code{adjust_spillover()} return \code{x}
-updated. \code{get_spillover()} and \code{get_file_spillover()} return a matrix, or
-\code{NULL} without compensation.
+updated. \code{get_spillover()} returns the matrix over the detectors with
+spillover values, \code{get_file_spillover()} the matrix stored in the file;
+both \code{NULL} without compensation.
 }
 \description{
-A workspace holds one spillover matrix, and every sample is compensated
-with it whenever events are read: in \code{\link[=plot_events]{plot_events()}}, \code{\link[=get_frequencies]{get_frequencies()}},
-\code{\link[=get_mfi]{get_mfi()}}, \code{\link[=get_events]{get_events()}} and \code{\link[=edit_workspace]{edit_workspace()}}. A new workspace started
-from samples copies the matrix stored in their FCS files (see
-\code{\link[=new_workspace]{new_workspace()}}). Without a workspace, each file's own matrix is used.
+The data holds one spillover matrix, and every sample is compensated with
+it whenever events are read: in \code{\link[=plot_events]{plot_events()}}, \code{\link[=get_frequencies]{get_frequencies()}},
+\code{\link[=get_mfi]{get_mfi()}}, \code{\link[=get_events]{get_events()}} and \code{\link[=cyto_gadget]{cyto_gadget()}}. \code{\link[=cyto_data]{cyto_data()}} starts from
+the matrix stored in the FCS files, unless told otherwise. Plain samples
+from \code{\link[=read_fcs]{read_fcs()}} are compensated with each file's own matrix.
 }
 \details{
 The matrix is keyed by detector (\code{"FITC-A"}, \code{"PE-A"}), as in the FCS
 \verb{$SPILLOVER} keyword: row \code{i}, column \code{j} is the fraction of the signal of
 the dye of detector \code{i} that spills into detector \code{j}, so the diagonal is 1.
-Events are compensated as \code{raw \%*\% solve(spillover)}. Gates apply to
-compensated events, so changing the compensation changes which events
-fall into existing gates.
+Only the values that matter are kept: those that are not 0, off the
+diagonal. Every other pair is 0. Events are compensated as
+\code{raw \%*\% solve(spillover)}, over the detectors with spillover values.
+Gates apply to compensated events, so changing the compensation changes
+which events fall into existing gates.
 \itemize{
-\item \code{adjust_compensation()} replaces the matrix.
-\item \code{adjust_spillover()} changes single values.
-\item \code{get_spillover()} returns the workspace's matrix, \code{get_file_spillover()}
-the matrix stored in a sample's FCS file.
+\item \code{adjust_compensation()} replaces the matrix, as \code{cyto_data(spillover = )} does.
+\item \code{adjust_spillover()} changes single values; a value of 0 removes one.
+\item \code{get_spillover()} returns the data's matrix, \code{get_file_spillover()} the
+matrix stored in a sample's FCS file.
 }
 
-The matrix is saved with the workspace as \code{spillover.csv} (see
-\link{workspace_format}). To compute it from single-stain controls, see
-\code{\link[=compute_spillover]{compute_spillover()}}; to judge it, \code{\link[=plot_compensation]{plot_compensation()}}; to edit it
-interactively, the compensation tab of \code{\link[=edit_workspace]{edit_workspace()}}.
+The code \code{\link[=cyto_gadget]{cyto_gadget()}} prints records the matrix it started from in
+\code{\link[=cyto_data]{cyto_data()}} (\code{spillover = "none"}, unless the files'), and every value
+that differs from it as an \code{adjust_spillover()} call. To compute a matrix
+from single-stain controls, see \code{\link[=compute_spillover]{compute_spillover()}}; to judge it,
+\code{\link[=plot_compensation]{plot_compensation()}}; to edit it interactively, the compensation tab of
+\code{\link[=cyto_gadget]{cyto_gadget()}}.
 }
 \examples{
 \dontrun{
-get_spillover(samples)
-samples <- samples |> adjust_spillover(CD4, CD8, 0.12)
-samples <- samples |> adjust_compensation("donor_3")
-samples <- samples |> adjust_compensation("none")
+get_spillover(workspace)
+workspace <- workspace |> adjust_spillover(CD4, CD8, 0.12)
+workspace <- workspace |> adjust_compensation("donor_3")
+workspace <- workspace |> adjust_compensation("none")
 }
 }

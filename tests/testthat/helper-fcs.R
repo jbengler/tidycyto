@@ -134,3 +134,17 @@ cluster_workspace <- function() {
     add_population("CD8 T", "Cells > CD4-CD8+") |>
     add_population("Not CD4", "Cells > !CD4+")
 }
+
+# Two samples whose FL1 spills into FL2 (by 0.2, or `spill12`), stored in the files.
+spill_samples <- function(spill12 = c(0.2, 0.2), env = parent.frame()) {
+  dir <- withr_local_dir(env)
+  for (i in seq_along(spill12)) {
+    spill <- diag(2)
+    spill[1, 2] <- spill12[i]
+    dimnames(spill) <- list(c("FL1-A", "FL2-A"), c("FL1-A", "FL2-A"))
+    m <- cluster_matrix()
+    m[, 3:4] <- m[, 3:4] %*% spill
+    write_test_fcs(file.path(dir, paste0("s", i, ".fcs")), m, markers = c(NA, NA, "CD4", "CD8", NA), spill = spill)
+  }
+  read_fcs(dir)
+}

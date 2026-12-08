@@ -129,29 +129,21 @@ test_that("workspace prints as a tree", {
   expect_match(format(new_workspace()), "0 gates")
 })
 
-test_that("write_workspace and read_workspace round-trip exactly", {
+test_that("a workspace round-trips exactly through its code", {
   g <- example_workspace() |>
     add_gate("Odd", gate_polygon(CD8, CD25, data.frame(x = c(pi, 1 / 3, 1e5 / 7), y = c(-1 / 7, 2, 3)))) |>
-    adjust_gate("CD3+", gate_interval(CD3, min = 1234.5678), sample = "sample, with comma")
-  dir <- withr_local_dir()
-  write_workspace(g, dir)
-  expect_setequal(list.files(dir), c("gates.csv", "vertices.csv", "populations.csv", "channels.csv", "spillover.csv"))
-  expect_identical(read_workspace(dir), g)
-
-  empty_dir <- file.path(dir, "empty")
-  write_workspace(new_workspace(), empty_dir)
-  expect_identical(read_workspace(empty_dir), new_workspace())
-
-  unlink(file.path(dir, "gates.csv"))
-  expect_error(read_workspace(dir), "gates.csv")
-  expect_error(read_workspace(file.path(dir, "nope")), "Can't find folder")
+    adjust_gate("CD3+", gate_interval(CD3, min = 1234.5678), sample = "sample, with comma") |>
+    adjust_channel(CD4, decades = c(2, 5))
+  expect_round_trip(g)
 })
 
-test_that("format_exact writes every double so that R reads it back exactly", {
+test_that("numbers in the code read back exactly", {
   set.seed(2)
-  x <- c(runif(5000) * 10^runif(5000, -8, 8), 0, -0.1, 1 / 3, Inf, -Inf, NA)
-  expect_identical(as.numeric(format_exact(x)), x)
-  expect_equal(format_exact(c(1000, 0.5)), c("1000", "0.5"))
+  x <- c(runif(2000) * 10^runif(2000, -8, 8), 0, -0.1, 1 / 3, Inf, -Inf, NA)
+  expect_identical(as.numeric(vapply(x, code_number, character(1))), x)
+  # As pasted code is read.
+  finite <- x[is.finite(x)]
+  expect_identical(vapply(finite, function(v) eval(parse(text = code_number(v))), numeric(1)), finite)
 })
 
 test_that("validate_workspace catches inconsistent tables", {
@@ -184,10 +176,34 @@ test_that("adjust_channel sets transforms and decades for the experiment", {
   expect_error(adjust_channel(g, CD4, transform = "log"), "transform")
 })
 
-test_that("channel decades round-trip", {
-  g <- adjust_channel(cluster_workspace(), CD4, decades = c(2, 5))
-  dir <- file.path(tempdir(), "decades_rt")
-  write_workspace(g, dir)
-  expect_identical(read_workspace(dir), g)
+test_that("adjust_channel(w =) is shorthand for a logicle width", {
+  g <- adjust_channel(example_workspace(), CD4, transform = transform_logicle(t = 1e5, w = 0.5, m = 4))
+  a <- adjust_channel(g, CD4, w = 0.8, decades = c(1, 4))
+  row <- a$channels[a$channels$channel == "CD4", ]
+  # The width changes; the other logicle parameters stay.
+  expect_equal(c(row$t, row$w, row$m, row$a), c(1e5, 0.8, 4, 0))
+  expect_equal(c(row$decades_neg, row$decades_pos), c(1, 4))
+  # Another transform becomes logicle with default parameters.
+  lin <- adjust_channel(g, CD4, transform = "linear") |> adjust_channel(CD4, w = 0.7)
+  row <- lin$channels[lin$channels$channel == "CD4", ]
+  expect_equal(c(row$transform, row$w), c("logicle", "0.7"))
+  expect_equal(row$t, 262144)
+  # A new channel gets it too.
+  new <- adjust_channel(new_workspace(), CD25, w = 0.6)
+  expect_equal(new$channels$w[new$channels$channel == "CD25"], 0.6)
+  expect_error(adjust_channel(g, CD4, transform = "linear", w = 1), "not both")
+  expect_error(adjust_channel(g, CD4, w = "a"), "single number")
+  expect_error(adjust_channel(g, CD4, w = 10), "w")
 })
 
+
+
+test_that("channels without a setting get an estimated width; settings stay", {
+  s <- cluster_samples()
+  w <- data_entries(cyto_data(s) |> adjust_channel(CD4, w = 0.9))
+  est <- estimate_missing_channels(w, s)
+  expect_setequal(est$channels$channel, c("FSC_A", "SSC_A", "CD4", "CD8", "Time"))
+  expect_equal(est$channels$w[est$channels$channel == "CD4"], 0.9)
+  # Nothing left to estimate: unchanged.
+  expect_identical(estimate_missing_channels(est, s), est)
+})
