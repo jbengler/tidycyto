@@ -11,12 +11,11 @@
 Source:
 [`DESCRIPTION`](https://github.com/jbengler/tidycyto/blob/master/DESCRIPTION)
 
-Engler J (2026). *tidycyto: Tidy Flow Cytometry Analysis for Scientific
-Papers*. R package version 0.0.0.9000,
-<https://jbengler.github.io/tidycyto/>.
+Engler J (2026). *tidycyto: Tidy Flow Cytometry for Scientific Papers*.
+R package version 0.0.0.9000, <https://jbengler.github.io/tidycyto/>.
 
     @Manual{,
-      title = {tidycyto: Tidy Flow Cytometry Analysis for Scientific Papers},
+      title = {tidycyto: Tidy Flow Cytometry for Scientific Papers},
       author = {Jan Broder Engler},
       year = {2026},
       note = {R package version 0.0.0.9000},
